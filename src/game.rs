@@ -1,0 +1,35 @@
+use crate::board::{Board, Move, Side};
+
+#[derive(Clone)]
+pub struct Game {
+    pub board: Board,
+    pub turn: Side,
+    pub history: Vec<Board>,
+}
+
+impl Game {
+    pub fn new() -> Self {
+        Self {
+            board: Board::initial(),
+            turn: Side::White,
+            history: vec![Board::initial()],
+        }
+    }
+
+    pub fn parse_move(&self, mv: u32) -> Result<Move, String> {
+        Ok(Move(mv))
+    }
+
+    pub fn make_move(&mut self, mv: Move) -> Result<(), String> {
+        self.board.make_move(mv, self.turn);
+
+        self.history.push(self.board.clone());
+
+        self.turn = match self.turn {
+            Side::White => Side::Black,
+            Side::Black => Side::White,
+        };
+
+        Ok(())
+    }
+}
