@@ -604,7 +604,7 @@ impl Board {
         }
     }
 
-    pub fn checks(&self, side: Side) -> BitBoard {
+    pub fn checks(&self, side: Side) -> (BitBoard, Vec<BitBoard>) {
         let (king, opp_rooks, opp_knights, opp_bishops, opp_queens) = match side {
             Side::White => (
                 self.white_king,
@@ -623,16 +623,46 @@ impl Board {
         };
         let king_idx = king.indices().next().unwrap();
 
-        let attacks = (Self::knight_targets(king) & opp_knights)
-            | (self.bishop_moves(king_idx) & (opp_bishops | opp_queens))
-            | (self.rook_moves(king_idx) & (opp_rooks | opp_queens));
+        let mut check_sources = Self::knight_targets(king) & opp_knights;
+        let mut check_rays = Vec::with_capacity(8);
 
-        attacks
+        check_sources |=
+            self.positive_rays(Direction::Northeast, king_idx) & (opp_bishops | opp_queens);
+        check_rays
+            .push(self.positive_rays(Direction::Northeast, king_idx) ^ (opp_bishops | opp_queens));
+
+        check_sources |=
+            self.positive_rays(Direction::Northwest, king_idx) & (opp_bishops | opp_queens);
+        check_rays
+            .push(self.positive_rays(Direction::Northwest, king_idx) ^ (opp_bishops | opp_queens));
+
+        check_sources |= self.positive_rays(Direction::North, king_idx) & (opp_rooks | opp_queens);
+        check_rays.push(self.positive_rays(Direction::North, king_idx) ^ (opp_rooks | opp_queens));
+
+        check_sources |= self.positive_rays(Direction::South, king_idx) & (opp_rooks | opp_queens);
+        check_rays.push(self.positive_rays(Direction::South, king_idx) ^ (opp_rooks | opp_queens));
+
+        check_sources |=
+            self.negative_rays(Direction::Southeast, king_idx) & (opp_bishops | opp_queens);
+        check_rays
+            .push(self.negative_rays(Direction::Southeast, king_idx) ^ (opp_bishops | opp_queens));
+
+        check_sources |=
+            self.negative_rays(Direction::Southwest, king_idx) & (opp_bishops | opp_queens);
+        check_rays
+            .push(self.negative_rays(Direction::Southwest, king_idx) ^ (opp_bishops | opp_queens));
+
+        check_sources |= self.negative_rays(Direction::East, king_idx) & (opp_rooks | opp_queens);
+        check_rays.push(self.negative_rays(Direction::East, king_idx) ^ (opp_rooks | opp_queens));
+
+        check_sources |= self.negative_rays(Direction::West, king_idx) & (opp_rooks | opp_queens);
+        check_rays.push(self.negative_rays(Direction::West, king_idx) ^ (opp_rooks | opp_queens));
+
+        (check_sources, check_rays)
     }
 
     pub fn generate_all_moves(&self, side: Side) -> Vec<Move> {
         let mut moves = Vec::new();
-
         moves.extend(self.pawn_moves(side));
         moves.extend(self.pawn_captures(side));
 
@@ -676,9 +706,7 @@ impl Board {
         }
         .indices();
         for bishop in bishops {
-            // println!("Generating moves for bishop at index {}", bishop.0);
             let all_targets = self.bishop_moves(bishop);
-            // println!("All targets bitboard: {:064b}", all_targets.0);
             let move_targets = all_targets & self.empty_squares();
             let attack_targets = all_targets
                 & match side {
@@ -713,9 +741,7 @@ impl Board {
         }
         .indices();
         for rook in rooks {
-            // println!("Generating moves for rook at index {}", rook.0);
             let all_targets = self.rook_moves(rook);
-            // println!("All targets bitboard: {:064b}", all_targets.0);
             let move_targets = all_targets & self.empty_squares();
             let attack_targets = all_targets
                 & match side {
@@ -744,9 +770,7 @@ impl Board {
         }
         .indices();
         for queen in queens {
-            // println!("Generating moves for queen at index {}", queen.0);
             let all_targets = self.queen_moves(queen);
-            // println!("All targets bitboard: {:064b}", all_targets.0);
             let move_targets = all_targets & self.empty_squares();
             let attack_targets = all_targets
                 & match side {
@@ -774,9 +798,7 @@ impl Board {
             Side::Black => self.black_king,
         };
 
-        // println!("Generating moves for king at index {}", king.0);
         let all_targets = self.king_moves(king);
-        // println!("All targets bitboard: {:064b}", all_targets.0);
         let move_targets = all_targets & self.empty_squares();
         let attack_targets = all_targets
             & match side {
@@ -881,6 +903,28 @@ impl Board {
                 .collect::<Vec<_>>()
                 .join("\n\t")
         );
+
+        // FIXME: This is wrong.
+        let (check_sources, check_rays) = self.checks(side);
+        if !check_sources.empty() {
+            moves.retain(|mv| {
+                ((!(BitBoard::from(mv.to()) & check_sources).empty())
+                    && mv.piece_moved() != Piece::King)
+                    || ((BitBoard::from(mv.to()) & check_sources).empty()
+                        && mv.piece_moved() == Piece::King)
+            });
+            println!("check_sources:");
+            println!("{check_sources:?}");
+            println!("Remaining Moves:");
+            println!(
+                "\t{}",
+                moves
+                    .iter()
+                    .map(|mv| format!("{mv:?}"))
+                    .collect::<Vec<_>>()
+                    .join("\n\t")
+            );
+        }
 
         moves
     }
@@ -2053,7 +2097,11 @@ mod pgn_tests {
                             (Some(hrank), None) => hrank == Square::from(mw_.from()).h_rank,
                             (Some(_), Some(_)) => unreachable!(),
                         };
-                        to_matches && piece_matches && from_matches
+                        let promotion_matches = mw
+                            .promoting
+                            .map(|mwp| mwp == mw_.promotion_piece())
+                            .unwrap_or(true);
+                        to_matches && piece_matches && from_matches && promotion_matches
                     })
                     .collect::<Vec<_>>();
                 debug_assert!(white_move.len() != 0, "Made move '{mw}' does not match the generated legal moves, which are:\n\t{}\nat board state\n{}",
@@ -2080,7 +2128,11 @@ mod pgn_tests {
                             (Some(hrank), None) => hrank == Square::from(mb_.from()).h_rank,
                             (Some(_), Some(_)) => unreachable!(),
                         };
-                        to_matches && piece_matches && from_matches
+                        let promotion_matches = mb
+                            .promoting
+                            .map(|mbp| mbp == mb_.promotion_piece())
+                            .unwrap_or(true);
+                        to_matches && piece_matches && from_matches && promotion_matches
                     })
                     .collect::<Vec<_>>();
                 debug_assert!(black_move.len() != 0, "Made move '{mb}' does not match the generated legal moves, which are:\n\t{}\nat board state\n{}",
@@ -2097,10 +2149,4 @@ mod pgn_tests {
             }
         }
     }
-}
-
-#[cfg(test)]
-mod property_tests {
-    #[test]
-    fn movable_squares_are_immovable_when_filled() {}
 }
