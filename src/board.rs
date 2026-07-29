@@ -3,36 +3,90 @@ use std::{
     ops::{BitAnd, BitAndAssign, BitOr, BitOrAssign, BitXor, BitXorAssign, Not, Shl, Shr},
 };
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub struct BitBoard(u64);
+// Route this module's `println!` through the trace debugger. The existing calls
+// are unchanged and still print to stdout, but each is also recorded with its
+// file/line, so it can be searched, stepped through, and breakpointed. The
+// enclosing `#[instrument]` spans give those prints a call stack. See
+// `crate::trace` for how to record a run.
+use crate::{
+    board::{
+        Piece::Rook,
+        Side::{Black, White},
+    },
+    moves::{Move, MoveArray},
+    tables::TABLES,
+};
+use tracing::instrument;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub struct Indice(u8);
+pub struct BitBoard(pub u64);
 
-impl Debug for Indice {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}", Square::from(*self))
-    }
+impl BitBoard {
+    pub const EMPTY: BitBoard = BitBoard(0);
+    pub const FULL: BitBoard = BitBoard(u64::MAX);
+
+    pub const FILE_A: BitBoard = BitBoard(0x0101010101010101);
+    pub const FILE_B: BitBoard = BitBoard(0x0202020202020202);
+    pub const FILE_C: BitBoard = BitBoard(0x0404040404040404);
+    pub const FILE_D: BitBoard = BitBoard(0x0808080808080808);
+    pub const FILE_E: BitBoard = BitBoard(0x1010101010101010);
+    pub const FILE_F: BitBoard = BitBoard(0x2020202020202020);
+    pub const FILE_G: BitBoard = BitBoard(0x4040404040404040);
+    pub const FILE_H: BitBoard = BitBoard(0x8080808080808080);
+
+    pub const RANK_1: BitBoard = BitBoard(0x00000000000000FF);
+    pub const RANK_2: BitBoard = BitBoard(0x000000000000FF00);
+    pub const RANK_3: BitBoard = BitBoard(0x0000000000FF0000);
+    pub const RANK_4: BitBoard = BitBoard(0x00000000FF000000);
+    pub const RANK_5: BitBoard = BitBoard(0x000000FF00000000);
+    pub const RANK_6: BitBoard = BitBoard(0x0000FF0000000000);
+    pub const RANK_7: BitBoard = BitBoard(0x00FF000000000000);
+    pub const RANK_8: BitBoard = BitBoard(0xFF00000000000000);
 }
 
-impl Indice {
-    pub fn shift_north(&self) -> Indice {
-        Indice(self.0 + 8)
+impl BitBoard {
+    #[inline]
+    pub fn shift_south(&self) -> BitBoard {
+        BitBoard(self.0 >> 8)
     }
-    pub fn shift_south(&self) -> Indice {
-        Indice(self.0 - 8)
+    #[inline]
+    pub fn shift_north(&self) -> BitBoard {
+        BitBoard(self.0 << 8)
     }
-    pub fn shift_east(&self) -> Indice {
-        Indice(self.0 + 1)
+    #[inline]
+    pub fn shift_forward(&self, side: Side) -> BitBoard {
+        match side {
+            Side::White => self.shift_north(),
+            Side::Black => self.shift_south(),
+        }
     }
-    pub fn shift_west(&self) -> Indice {
-        Indice(self.0 - 1)
-    }
-}
 
-impl From<Indice> for BitBoard {
-    fn from(idx: Indice) -> Self {
-        BitBoard(1 << idx.0)
+    const NOT_FILE_A: u64 = 0xFEFEFEFEFEFEFEFE;
+    const NOT_FILE_H: u64 = 0x7F7F7F7F7F7F7F7F;
+
+    #[inline]
+    pub fn shift_east(&self) -> BitBoard {
+        BitBoard((self.0 & Self::NOT_FILE_H) << 1)
+    }
+    #[inline]
+    pub fn shift_west(&self) -> BitBoard {
+        BitBoard((self.0 & Self::NOT_FILE_A) >> 1)
+    }
+    #[inline]
+    pub fn shift_northeast(&self) -> BitBoard {
+        BitBoard((self.0 & Self::NOT_FILE_H) << 9)
+    }
+    #[inline]
+    pub fn shift_northwest(&self) -> BitBoard {
+        BitBoard((self.0 & Self::NOT_FILE_A) << 7)
+    }
+    #[inline]
+    pub fn shift_southeast(&self) -> BitBoard {
+        BitBoard((self.0 & Self::NOT_FILE_H) >> 7)
+    }
+    #[inline]
+    pub fn shift_southwest(&self) -> BitBoard {
+        BitBoard((self.0 & Self::NOT_FILE_A) >> 9)
     }
 }
 
@@ -124,9 +178,33 @@ impl BitBoard {
             Some(Indice(i))
         })
     }
+
     #[inline]
-    pub fn empty(self) -> bool {
+    pub fn contains(self, idx: Indice) -> bool {
+        (self.0 & (1u64 << idx.0)) != 0
+    }
+
+    #[inline]
+    pub fn is_empty(self) -> bool {
         self.0 == 0
+    }
+
+    #[inline]
+    pub fn count(self) -> u32 {
+        self.0.count_ones()
+    }
+
+    /// The square of the single set bit. Caller must ensure exactly one bit is set.
+    #[inline]
+    pub fn sole(self) -> Indice {
+        debug_assert_eq!(
+            self.count(),
+            1,
+            "sole() on BitBoard with {} bits ({:#018x})",
+            self.count(),
+            self.0
+        );
+        Indice(self.0.trailing_zeros() as u8)
     }
 }
 
@@ -140,8 +218,63 @@ impl From<Vec<Square>> for BitBoard {
     }
 }
 
-#[derive(Clone, Copy)]
-enum Direction {
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[repr(transparent)]
+pub struct Indice(pub u8);
+
+impl Debug for Indice {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", Square::from(*self))
+    }
+}
+
+impl Indice {
+    // #[inline]
+    // pub fn shift_north(&self) -> Indice {
+    //     Indice(self.0 + 8)
+    // }
+    // #[inline]
+    // pub fn shift_south(&self) -> Indice {
+    //     Indice(self.0 - 8)
+    // }
+    // #[inline]
+    // pub fn shift_east(&self) -> Indice {
+    //     Indice(self.0 + 1)
+    // }
+    // #[inline]
+    // pub fn shift_west(&self) -> Indice {
+    //     Indice(self.0 - 1)
+    // }
+    #[inline]
+    pub fn shift_forward(&self, side: Side) -> Indice {
+        match side {
+            Side::White => Indice(self.0 + 8),
+            Side::Black => Indice(self.0 - 8),
+        }
+    }
+    #[inline]
+    pub fn shift_backward(&self, side: Side) -> Indice {
+        match side {
+            Side::White => Indice(self.0 - 8),
+            Side::Black => Indice(self.0 + 8),
+        }
+    }
+}
+
+impl From<Indice> for BitBoard {
+    fn from(idx: Indice) -> Self {
+        BitBoard(1 << idx.0)
+    }
+}
+
+impl From<Indice> for usize {
+    fn from(idx: Indice) -> Self {
+        idx.0 as usize
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub enum Direction {
     North = 0,
     South = 1,
     East = 2,
@@ -152,361 +285,322 @@ enum Direction {
     Southwest = 7,
 }
 
-pub fn ray_maps() -> [[BitBoard; 64]; 8] {
-    let mut maps = [[BitBoard(0); 64]; 8];
-    for dir in 0..8 {
-        for square in 0..64 {
-            let mut ray = BitBoard(0);
-            let mut current = BitBoard(1u64 << square);
-            loop {
-                current = match dir {
-                    0 => current.shift_north(),
-                    1 => current.shift_south(),
-                    2 => current.shift_east(),
-                    3 => current.shift_west(),
-                    4 => current.shift_northeast(),
-                    5 => current.shift_northwest(),
-                    6 => current.shift_southeast(),
-                    7 => current.shift_southwest(),
-                    _ => unreachable!(),
-                };
-                if current.0 == 0 {
-                    break;
-                }
-                ray.0 |= current.0;
-            }
-            maps[dir][square] = ray;
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Line {
+    Vertical = 0,
+    Horizontal = 1,
+    TopDiagonal = 2,
+    BottomDiagonal = 3,
+}
+
+impl Direction {
+    /// Ray direction from `from` to `to`, or None if the squares don't
+    /// share a rank, file, or diagonal (e.g. a knight move).
+    pub fn between(from: Indice, to: Indice) -> Option<Direction> {
+        let df = (to.0 % 8) as i8 - (from.0 % 8) as i8;
+        let dr = (to.0 / 8) as i8 - (from.0 / 8) as i8;
+        match (df.signum(), dr.signum()) {
+            (0, 1) => Some(Direction::North),
+            (0, -1) => Some(Direction::South),
+            (1, 0) => Some(Direction::East),
+            (-1, 0) => Some(Direction::West),
+            (1, 1) if df == dr => Some(Direction::Northeast),
+            (-1, 1) if df == -dr => Some(Direction::Northwest),
+            (1, -1) if df == -dr => Some(Direction::Southeast),
+            (-1, -1) if df == dr => Some(Direction::Southwest),
+            _ => None, // knight move, or from == to
         }
     }
-    maps
 }
 
-impl BitBoard {
-    pub fn shift_south(&self) -> BitBoard {
-        BitBoard(self.0 >> 8)
-    }
-    pub fn shift_north(&self) -> BitBoard {
-        BitBoard(self.0 << 8)
-    }
-    const NOT_FILE_A: u64 = 0xFEFEFEFEFEFEFEFE;
-    const NOT_FILE_H: u64 = 0x7F7F7F7F7F7F7F7F;
-    pub fn shift_east(&self) -> BitBoard {
-        BitBoard((self.0 & Self::NOT_FILE_H) << 1)
-    }
-    pub fn shift_west(&self) -> BitBoard {
-        BitBoard((self.0 & Self::NOT_FILE_A) >> 1)
-    }
-    pub fn shift_northeast(&self) -> BitBoard {
-        BitBoard((self.0 & Self::NOT_FILE_H) << 9)
-    }
-    pub fn shift_northwest(&self) -> BitBoard {
-        BitBoard((self.0 & Self::NOT_FILE_A) << 7)
-    }
-    pub fn shift_southeast(&self) -> BitBoard {
-        BitBoard((self.0 & Self::NOT_FILE_H) >> 7)
-    }
-    pub fn shift_southwest(&self) -> BitBoard {
-        BitBoard((self.0 & Self::NOT_FILE_A) >> 9)
+impl From<Direction> for Line {
+    fn from(dir: Direction) -> Self {
+        match dir {
+            Direction::North | Direction::South => Line::Vertical,
+            Direction::East | Direction::West => Line::Horizontal,
+            Direction::Northeast | Direction::Southwest => Line::TopDiagonal,
+            Direction::Northwest | Direction::Southeast => Line::BottomDiagonal,
+        }
     }
 }
 
-#[derive(Clone)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct SidePieces([BitBoard; 6]);
+
+impl std::ops::Index<Piece> for SidePieces {
+    type Output = BitBoard;
+    #[inline]
+    fn index(&self, p: Piece) -> &BitBoard {
+        &self.0[p as usize]
+    }
+}
+
+impl std::ops::IndexMut<Piece> for SidePieces {
+    #[inline]
+    fn index_mut(&mut self, p: Piece) -> &mut BitBoard {
+        &mut self.0[p as usize]
+    }
+}
+
+impl SidePieces {
+    #[inline]
+    pub fn pawns(&self) -> BitBoard {
+        self[Piece::Pawn]
+    }
+    #[inline]
+    pub fn knights(&self) -> BitBoard {
+        self[Piece::Knight]
+    }
+    #[inline]
+    pub fn bishops(&self) -> BitBoard {
+        self[Piece::Bishop]
+    }
+    #[inline]
+    pub fn rooks(&self) -> BitBoard {
+        self[Piece::Rook]
+    }
+    #[inline]
+    pub fn queens(&self) -> BitBoard {
+        self[Piece::Queen]
+    }
+    #[inline]
+    pub fn king(&self) -> BitBoard {
+        self[Piece::King]
+    }
+    #[inline]
+    pub fn sliders(&self) -> BitBoard {
+        self.bishops() | self.rooks() | self.queens()
+    }
+    #[inline]
+    pub fn diagonals(&self) -> BitBoard {
+        self.bishops() | self.queens()
+    }
+    #[inline]
+    pub fn straight(&self) -> BitBoard {
+        self.rooks() | self.queens()
+    }
+    #[inline]
+    pub fn all(&self) -> BitBoard {
+        self.pawns() | self.knights() | self.bishops() | self.rooks() | self.queens() | self.king()
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct BoardArray([SidePieces; 2]);
+
+impl std::ops::Index<Side> for BoardArray {
+    type Output = SidePieces;
+    #[inline]
+    fn index(&self, s: Side) -> &SidePieces {
+        &self.0[s as usize]
+    }
+}
+
+impl std::ops::IndexMut<Side> for BoardArray {
+    #[inline]
+    fn index_mut(&mut self, s: Side) -> &mut SidePieces {
+        &mut self.0[s as usize]
+    }
+}
+
+#[derive(Clone, Eq, PartialEq, Debug)]
 pub struct Board {
-    white_pawns: BitBoard,
-    black_pawns: BitBoard,
-    white_knights: BitBoard,
-    black_knights: BitBoard,
-    white_bishops: BitBoard,
-    black_bishops: BitBoard,
-    white_rooks: BitBoard,
-    black_rooks: BitBoard,
-    white_queens: BitBoard,
-    black_queens: BitBoard,
-    white_king: BitBoard,
-    black_king: BitBoard,
-    rays: [[BitBoard; 64]; 8],
-    white_short_castle_available: bool,
-    white_long_castle_available: bool,
-    black_short_castle_available: bool,
-    black_long_castle_available: bool,
-    en_passant: (BitBoard, BitBoard),
+    pub(crate) board: BoardArray,
+    pub(crate) short_castle_available: [bool; 2],
+    pub(crate) long_castle_available: [bool; 2],
+    pub(crate) en_passant: (BitBoard, BitBoard),
+    pub(crate) side_to_move: Side,
+    pub(crate) halfmove_clock: u32,
+    pub(crate) fullmove_number: u32,
 }
 
 impl Board {
     pub fn empty() -> Board {
         Board {
-            white_pawns: BitBoard(0),
-            black_pawns: BitBoard(0),
-            white_knights: BitBoard(0),
-            black_knights: BitBoard(0),
-            white_bishops: BitBoard(0),
-            black_bishops: BitBoard(0),
-            white_rooks: BitBoard(0),
-            black_rooks: BitBoard(0),
-            white_queens: BitBoard(0),
-            black_queens: BitBoard(0),
-            white_king: BitBoard(0),
-            black_king: BitBoard(0),
-            rays: ray_maps(),
-            white_short_castle_available: false,
-            white_long_castle_available: false,
-            black_short_castle_available: false,
-            black_long_castle_available: false,
+            board: BoardArray([SidePieces([BitBoard(0); 6]); 2]),
+            short_castle_available: [false; 2],
+            long_castle_available: [false; 2],
             en_passant: (BitBoard(0), BitBoard(0)),
+            side_to_move: Side::White,
+            halfmove_clock: 0,
+            fullmove_number: 1,
         }
     }
 
-    pub fn initial() -> Board {
-        Board {
-            white_pawns: vec![
-                "a2".into(),
-                "b2".into(),
-                "c2".into(),
-                "d2".into(),
-                "e2".into(),
-                "f2".into(),
-                "g2".into(),
-                "h2".into(),
-            ]
-            .into(),
-            black_pawns: vec![
-                "a7".into(),
-                "b7".into(),
-                "c7".into(),
-                "d7".into(),
-                "e7".into(),
-                "f7".into(),
-                "g7".into(),
-                "h7".into(),
-            ]
-            .into(),
-            white_knights: vec!["b1".into(), "g1".into()].into(),
-            black_knights: vec!["b8".into(), "g8".into()].into(),
-            white_bishops: vec!["c1".into(), "f1".into()].into(),
-            black_bishops: vec!["c8".into(), "f8".into()].into(),
-            white_rooks: vec!["a1".into(), "h1".into()].into(),
-            black_rooks: vec!["a8".into(), "h8".into()].into(),
-            white_queens: vec!["d1".into()].into(),
-            black_queens: vec!["d8".into()].into(),
-            white_king: vec!["e1".into()].into(),
-            black_king: vec!["e8".into()].into(),
-            rays: ray_maps(),
-            white_short_castle_available: true,
-            white_long_castle_available: true,
-            black_short_castle_available: true,
-            black_long_castle_available: true,
-            en_passant: (BitBoard(0), BitBoard(0)),
+    pub fn from_fen(fen: &str) -> Board {
+        match crate::fen::parse_fen(fen) {
+            Ok(board) => board,
+            Err(e) => panic!("Invalid FEN: {}: {}", fen, e),
         }
+    }
+
+    #[inline]
+    pub fn white<'a>(&'a self) -> &'a SidePieces {
+        &self.board[White]
+    }
+    #[inline]
+    pub fn black<'a>(&'a self) -> &'a SidePieces {
+        &self.board[Black]
+    }
+    #[inline]
+    pub fn white_mut<'a>(&'a mut self) -> &'a mut SidePieces {
+        &mut self.board[White]
+    }
+    #[inline]
+    pub fn black_mut<'a>(&'a mut self) -> &'a mut SidePieces {
+        &mut self.board[Black]
+    }
+
+    #[inline]
+    pub fn pawns(&self) -> BitBoard {
+        self.white().pawns() | self.black().pawns()
+    }
+    #[inline]
+    pub fn knights(&self) -> BitBoard {
+        self.white().knights() | self.black().knights()
+    }
+    #[inline]
+    pub fn bishops(&self) -> BitBoard {
+        self.white().bishops() | self.black().bishops()
+    }
+    #[inline]
+    pub fn rooks(&self) -> BitBoard {
+        self.white().rooks() | self.black().rooks()
+    }
+    #[inline]
+    pub fn queens(&self) -> BitBoard {
+        self.white().queens() | self.black().queens()
+    }
+    #[inline]
+    pub fn kings(&self) -> BitBoard {
+        self.white().king() | self.black().king()
+    }
+
+    pub fn initial() -> Board {
+        let mut board = Board::empty();
+        board.white_mut()[Piece::Pawn] = BitBoard::from(vec![
+            "a2".into(),
+            "b2".into(),
+            "c2".into(),
+            "d2".into(),
+            "e2".into(),
+            "f2".into(),
+            "g2".into(),
+            "h2".into(),
+        ]);
+        board.black_mut()[Piece::Pawn] = BitBoard::from(vec![
+            "a7".into(),
+            "b7".into(),
+            "c7".into(),
+            "d7".into(),
+            "e7".into(),
+            "f7".into(),
+            "g7".into(),
+            "h7".into(),
+        ]);
+
+        board.white_mut()[Piece::Knight] = BitBoard::from(vec!["b1".into(), "g1".into()]);
+        board.black_mut()[Piece::Knight] = BitBoard::from(vec!["b8".into(), "g8".into()]);
+
+        board.white_mut()[Piece::Bishop] = BitBoard::from(vec!["c1".into(), "f1".into()]);
+        board.black_mut()[Piece::Bishop] = BitBoard::from(vec!["c8".into(), "f8".into()]);
+
+        board.white_mut()[Piece::Rook] = BitBoard::from(vec!["a1".into(), "h1".into()]);
+        board.black_mut()[Piece::Rook] = BitBoard::from(vec!["a8".into(), "h8".into()]);
+
+        board.white_mut()[Piece::Queen] = BitBoard::from(vec!["d1".into()]);
+        board.black_mut()[Piece::Queen] = BitBoard::from(vec!["d8".into()]);
+
+        board.white_mut()[Piece::King] = BitBoard::from(vec!["e1".into()]);
+        board.black_mut()[Piece::King] = BitBoard::from(vec!["e8".into()]);
+
+        board.short_castle_available[White as usize] = true;
+        board.long_castle_available[White as usize] = true;
+        board.short_castle_available[Black as usize] = true;
+        board.long_castle_available[Black as usize] = true;
+
+        board
     }
 }
 
 impl Board {
+    #[inline]
     pub fn empty_squares(&self) -> BitBoard {
-        let occupied = self.white_pawns
-            | self.black_pawns
-            | self.white_knights
-            | self.black_knights
-            | self.white_bishops
-            | self.black_bishops
-            | self.white_rooks
-            | self.black_rooks
-            | self.white_queens
-            | self.black_queens
-            | self.white_king
-            | self.black_king;
+        let occupied = self.white().all() | self.black().all();
         !occupied
     }
 
-    pub fn wpawn_single_push_targets(&self) -> BitBoard {
-        let empty = self.empty_squares();
-        self.white_pawns.shift_north() & empty
+    pub fn pawn_single_push_targets(&self, empty: BitBoard, side: Side) -> BitBoard {
+        self.board[side].pawns().shift_forward(side) & empty
     }
 
-    pub fn wpawn_double_push_targets(&self) -> BitBoard {
-        let empty = self.empty_squares();
-        let single_push_targets = self.white_pawns.shift_north() & empty;
-        let rank4 = BitBoard(0x00000000FF000000);
-        let double_push_targets = single_push_targets.shift_north() & rank4 & empty;
+    pub fn pawn_double_push_targets(&self, empty: BitBoard, side: Side) -> BitBoard {
+        let single_push_targets = self.board[side].pawns().shift_forward(side) & empty;
+        let double_push_targets =
+            single_push_targets.shift_forward(side) & side.pawn_double_push_rank() & empty;
         double_push_targets
     }
 
-    pub fn pawn_moves(&self, side: Side) -> Vec<Move> {
-        // println!("Generating pawn moves for side: {:?}", side);
-        let mut moves = Vec::new();
-        let single_push_targets = match side {
-            Side::White => self.wpawn_single_push_targets(),
-            Side::Black => self.bpawn_single_push_targets(),
-        };
-        let promotion_rank = match side {
-            Side::White => BitBoard(0xFF00000000000000),
-            Side::Black => BitBoard(0x00000000000000FF),
-        };
+    pub fn pawn_moves(&self, side: Side, moves: &mut MoveArray, empty: BitBoard) {
+        let single_push_targets = self.pawn_single_push_targets(empty, side);
+
+        let promotion_rank = side.promotion_rank();
+
         let promotion_targets = single_push_targets & promotion_rank;
         let non_promotion_targets = single_push_targets & !promotion_rank;
 
         for to in non_promotion_targets.indices() {
-            let from = match side {
-                Side::White => to.shift_south(),
-                Side::Black => to.shift_north(),
-            };
+            let from = to.shift_backward(side);
 
-            moves.push(Move::new(from, to, Piece::Pawn, Piece::None, Piece::None));
+            moves.push(Move::moved(from, to, Piece::Pawn));
         }
 
         for to in promotion_targets.indices() {
-            let from = match side {
-                Side::White => to.shift_south(),
-                Side::Black => to.shift_north(),
-            };
+            let from = to.shift_backward(side);
 
-            moves.push(Move::new(from, to, Piece::Pawn, Piece::None, Piece::Rook));
-            moves.push(Move::new(from, to, Piece::Pawn, Piece::None, Piece::Knight));
-            moves.push(Move::new(from, to, Piece::Pawn, Piece::None, Piece::Bishop));
-            moves.push(Move::new(from, to, Piece::Pawn, Piece::None, Piece::Queen));
+            moves.push(Move::promoted(from, to, Piece::Pawn, Piece::Rook));
+            moves.push(Move::promoted(from, to, Piece::Pawn, Piece::Knight));
+            moves.push(Move::promoted(from, to, Piece::Pawn, Piece::Bishop));
+            moves.push(Move::promoted(from, to, Piece::Pawn, Piece::Queen));
         }
 
-        let double_push_targets = match side {
-            Side::White => self.wpawn_double_push_targets(),
-            Side::Black => self.bpawn_double_push_targets(),
-        };
+        let double_push_targets = self.pawn_double_push_targets(empty, side);
+
         for to in double_push_targets.indices() {
-            let from = match side {
-                Side::White => to.shift_south().shift_south(),
-                Side::Black => to.shift_north().shift_north(),
-            };
-            moves.push(Move::new(from, to, Piece::Pawn, Piece::None, Piece::None));
+            let from = to.shift_backward(side).shift_backward(side);
+            moves.push(Move::moved(from, to, Piece::Pawn));
         }
-
-        moves
     }
 
-    pub fn pawn_captures(&self, side: Side) -> Vec<Move> {
-        let mut moves = Vec::new();
+    pub fn pawn_captures(&self, side: Side, moves: &mut MoveArray) {
+        let enemy = self.board[side.opponent()].all();
+        let promotion_rank = side.promotion_rank();
 
-        let attack_targets = match side {
-            Side::White => self.wpawn_attack_targets() & self.black_pieces(),
-            Side::Black => self.bpawn_attack_targets() & self.white_pieces(),
-        };
-        let promotion_rank = match side {
-            Side::White => BitBoard(0xFF00000000000000),
-            Side::Black => BitBoard(0x00000000000000FF),
-        };
-        let promotion_targets = attack_targets & promotion_rank;
-        let non_promotion_targets = attack_targets & !promotion_rank;
-
-        let attack_sources = match side {
-            Side::White => {
-                (attack_targets.shift_southeast() | attack_targets.shift_southwest())
-                    & self.white_pawns
-            }
-            Side::Black => {
-                (attack_targets.shift_northeast() | attack_targets.shift_northwest())
-                    & self.black_pawns
-            }
-        };
-        for from in attack_sources.indices() {
-            let (to_east, to_west) = match side {
-                Side::White => {
-                    let to_vertical = from.shift_north();
-                    (to_vertical.shift_east(), to_vertical.shift_west())
-                }
-                Side::Black => {
-                    let to_vertical = from.shift_south();
-                    (to_vertical.shift_east(), to_vertical.shift_west())
-                }
-            };
-
-            if (non_promotion_targets & to_east.into()).0 != 0 {
-                let captured_piece = self.piece_at(to_east);
-                moves.push(Move::new(
-                    from,
-                    to_east,
-                    Piece::Pawn,
-                    captured_piece,
-                    Piece::None,
-                ));
-            }
-            if (promotion_targets & to_east.into()).0 != 0 {
-                let captured_piece = self.piece_at(to_east);
-                for pp in [Piece::Rook, Piece::Knight, Piece::Bishop, Piece::Queen] {
-                    moves.push(Move::new(from, to_east, Piece::Pawn, captured_piece, pp));
-                }
-            }
-            if (non_promotion_targets & to_west.into()).0 != 0 {
-                let captured_piece = self.piece_at(to_west);
-                moves.push(Move::new(
-                    from,
-                    to_west,
-                    Piece::Pawn,
-                    captured_piece,
-                    Piece::None,
-                ));
-            }
-            if (promotion_targets & to_west.into()).0 != 0 {
-                let captured_piece = self.piece_at(to_west);
-                for pp in [Piece::Rook, Piece::Knight, Piece::Bishop, Piece::Queen] {
-                    moves.push(Move::new(from, to_west, Piece::Pawn, captured_piece, pp));
+        for from in self.board[side].pawns().indices() {
+            let targets = TABLES.pawn_attacks[side as usize][usize::from(from)] & enemy;
+            for to in targets.indices() {
+                let captured = self.piece_at(to);
+                if promotion_rank.contains(to) {
+                    for pp in [Piece::Queen, Piece::Rook, Piece::Bishop, Piece::Knight] {
+                        moves.push(Move::new(from, to, Piece::Pawn, Some(captured), Some(pp)));
+                    }
+                } else {
+                    moves.push(Move::captured(from, to, Piece::Pawn, captured));
                 }
             }
         }
 
         for from in self.en_passant.0.indices() {
-            let to = self
-                .en_passant
-                .1
-                .indices()
-                .next()
-                .expect("'to' field of en passant is always valid");
-
+            let to = self.en_passant.1.sole(); // `to` in en passant has to exist, so we can use `sole()` here
             moves.push(Move::mk_en_passant(from, to));
         }
-
-        moves
     }
 
-    pub fn bpawn_single_push_targets(&self) -> BitBoard {
-        let empty = self.empty_squares();
-        self.black_pawns.shift_south() & empty
-    }
-
-    pub fn bpawn_double_push_targets(&self) -> BitBoard {
-        let empty = self.empty_squares();
-        let single_push_targets = self.black_pawns.shift_south() & empty;
-        let rank5 = BitBoard(0x000000FF00000000);
-        let double_push_targets = single_push_targets.shift_south() & rank5 & empty;
-        double_push_targets
-    }
-
-    pub fn wpawn_attack_targets(&self) -> BitBoard {
-        let left_attacks = self.white_pawns.shift_northwest();
-        let right_attacks = self.white_pawns.shift_northeast();
-        left_attacks | right_attacks
-    }
-    pub fn bpawn_attack_targets(&self) -> BitBoard {
-        let left_attacks = self.black_pawns.shift_southwest();
-        let right_attacks = self.black_pawns.shift_southeast();
-        left_attacks | right_attacks
-    }
-
-    pub fn white_pieces(&self) -> BitBoard {
-        self.white_pawns
-            | self.white_knights
-            | self.white_bishops
-            | self.white_rooks
-            | self.white_queens
-            | self.white_king
-    }
-    pub fn black_pieces(&self) -> BitBoard {
-        self.black_pawns
-            | self.black_knights
-            | self.black_bishops
-            | self.black_rooks
-            | self.black_queens
-            | self.black_king
-    }
-
-    pub fn all_pieces(&self) -> BitBoard {
-        self.white_pieces() | self.black_pieces()
+    #[inline]
+    pub fn pawn_attack_targets(&self, side: Side) -> BitBoard {
+        let pawns = self.board[side].pawns();
+        let pawns = pawns.shift_forward(side);
+        pawns.shift_east() | pawns.shift_west()
     }
 
     pub fn knight_targets(knights: BitBoard) -> BitBoard {
@@ -537,365 +631,308 @@ impl Board {
         63 - bb.leading_zeros()
     }
 
-    fn positive_rays(&self, direction: Direction, idx: Indice) -> BitBoard {
-        let mut attacks = self.rays[direction as usize][idx.0 as usize];
-        let occupied = self.all_pieces();
+    fn positive_rays(&self, direction: Direction, idx: Indice, occupied: BitBoard) -> BitBoard {
+        let mut attacks = TABLES.rays[direction as usize][usize::from(idx)];
         let blocker = occupied.0 & attacks.0;
         if blocker != 0 {
             let square = Self::bit_scan_forward(blocker);
-            attacks.0 ^= self.rays[direction as usize][square as usize].0;
+            attacks.0 ^= TABLES.rays[direction as usize][square as usize].0;
         }
         attacks
     }
-    fn negative_rays(&self, direction: Direction, idx: Indice) -> BitBoard {
-        let mut attacks = self.rays[direction as usize][idx.0 as usize];
-        let occupied = self.all_pieces();
+    fn negative_rays(&self, direction: Direction, idx: Indice, occupied: BitBoard) -> BitBoard {
+        let mut attacks: BitBoard = TABLES.rays[direction as usize][usize::from(idx)];
         let blocker = occupied.0 & attacks.0;
         if blocker != 0 {
             let square = Self::bit_scan_reverse(blocker);
-            attacks.0 ^= self.rays[direction as usize][square as usize].0;
+            attacks.0 ^= TABLES.rays[direction as usize][square as usize].0;
         }
         attacks
     }
 
-    pub fn king_moves(&self, mut king: BitBoard) -> BitBoard {
-        let mut attacks = king.shift_east().0 | king.shift_west().0;
-        king.0 |= attacks;
-        attacks |= king.shift_north().0 | king.shift_south().0;
-        BitBoard(attacks)
+    fn between(from: Indice, to: Indice) -> BitBoard {
+        TABLES.between[usize::from(from)][usize::from(to)]
     }
 
-    pub fn rook_moves(&self, rook: Indice) -> BitBoard {
-        let north = self.positive_rays(Direction::North, rook);
-        let south = self.negative_rays(Direction::South, rook);
-        let east = self.positive_rays(Direction::East, rook);
-        let west = self.negative_rays(Direction::West, rook);
+    pub fn king_moves(king: BitBoard) -> BitBoard {
+        TABLES.king[usize::from(king.sole())]
+    }
+
+    pub fn rook_moves(&self, rook: Indice, occupied: BitBoard) -> BitBoard {
+        let north = self.positive_rays(Direction::North, rook, occupied);
+        let south = self.negative_rays(Direction::South, rook, occupied);
+        let east = self.positive_rays(Direction::East, rook, occupied);
+        let west = self.negative_rays(Direction::West, rook, occupied);
         BitBoard(north.0 | south.0 | east.0 | west.0)
     }
-    pub fn bishop_moves(&self, bishop: Indice) -> BitBoard {
-        let northeast = self.positive_rays(Direction::Northeast, bishop);
-        let northwest = self.positive_rays(Direction::Northwest, bishop);
-        let southeast = self.negative_rays(Direction::Southeast, bishop);
-        let southwest = self.negative_rays(Direction::Southwest, bishop);
+    pub fn bishop_moves(&self, bishop: Indice, occupied: BitBoard) -> BitBoard {
+        let northeast = self.positive_rays(Direction::Northeast, bishop, occupied);
+        let northwest = self.positive_rays(Direction::Northwest, bishop, occupied);
+        let southeast = self.negative_rays(Direction::Southeast, bishop, occupied);
+        let southwest = self.negative_rays(Direction::Southwest, bishop, occupied);
         BitBoard(northeast.0 | northwest.0 | southeast.0 | southwest.0)
     }
-    pub fn queen_moves(&self, queen: Indice) -> BitBoard {
-        let rook_moves = self.rook_moves(queen);
-        let bishop_moves = self.bishop_moves(queen);
+    pub fn queen_moves(&self, queen: Indice, occupied: BitBoard) -> BitBoard {
+        let rook_moves = self.rook_moves(queen, occupied);
+        let bishop_moves = self.bishop_moves(queen, occupied);
         BitBoard(rook_moves.0 | bishop_moves.0)
     }
 
     pub fn piece_at(&self, indice: Indice) -> Piece {
         let sq_bb = BitBoard(1u64 << indice.0);
-        if ((self.white_pawns | self.black_pawns) & sq_bb).0 != 0 {
+        if ((self.white().pawns() | self.black().pawns()) & sq_bb).0 != 0 {
             Piece::Pawn
-        } else if ((self.white_knights | self.black_knights) & sq_bb).0 != 0 {
+        } else if ((self.white().knights() | self.black().knights()) & sq_bb).0 != 0 {
             Piece::Knight
-        } else if ((self.white_bishops | self.black_bishops) & sq_bb).0 != 0 {
+        } else if ((self.white().bishops() | self.black().bishops()) & sq_bb).0 != 0 {
             Piece::Bishop
-        } else if ((self.white_rooks | self.black_rooks) & sq_bb).0 != 0 {
+        } else if ((self.white().rooks() | self.black().rooks()) & sq_bb).0 != 0 {
             Piece::Rook
-        } else if ((self.white_queens | self.black_queens) & sq_bb).0 != 0 {
+        } else if ((self.white().queens() | self.black().queens()) & sq_bb).0 != 0 {
             Piece::Queen
-        } else if ((self.white_king | self.black_king) & sq_bb).0 != 0 {
+        } else if ((self.white().king() | self.black().king()) & sq_bb).0 != 0 {
             Piece::King
         } else {
-            Piece::None
+            unreachable!("Only call piece_at on squares that are occupied by a piece");
         }
     }
 
-    pub fn checks(&self, side: Side) -> (BitBoard, Vec<BitBoard>) {
-        let (king, opp_rooks, opp_knights, opp_bishops, opp_queens) = match side {
-            Side::White => (
-                self.white_king,
-                self.black_rooks,
-                self.black_knights,
-                self.black_bishops,
-                self.black_queens,
-            ),
-            Side::Black => (
-                self.black_king,
-                self.white_rooks,
-                self.white_knights,
-                self.white_bishops,
-                self.white_queens,
-            ),
-        };
-        let king_idx = king.indices().next().unwrap();
-
-        let mut check_sources = Self::knight_targets(king) & opp_knights;
-        let mut check_rays = Vec::with_capacity(8);
-
-        check_sources |=
-            self.positive_rays(Direction::Northeast, king_idx) & (opp_bishops | opp_queens);
-        check_rays
-            .push(self.positive_rays(Direction::Northeast, king_idx) ^ (opp_bishops | opp_queens));
-
-        check_sources |=
-            self.positive_rays(Direction::Northwest, king_idx) & (opp_bishops | opp_queens);
-        check_rays
-            .push(self.positive_rays(Direction::Northwest, king_idx) ^ (opp_bishops | opp_queens));
-
-        check_sources |= self.positive_rays(Direction::North, king_idx) & (opp_rooks | opp_queens);
-        check_rays.push(self.positive_rays(Direction::North, king_idx) ^ (opp_rooks | opp_queens));
-
-        check_sources |= self.positive_rays(Direction::South, king_idx) & (opp_rooks | opp_queens);
-        check_rays.push(self.positive_rays(Direction::South, king_idx) ^ (opp_rooks | opp_queens));
-
-        check_sources |=
-            self.negative_rays(Direction::Southeast, king_idx) & (opp_bishops | opp_queens);
-        check_rays
-            .push(self.negative_rays(Direction::Southeast, king_idx) ^ (opp_bishops | opp_queens));
-
-        check_sources |=
-            self.negative_rays(Direction::Southwest, king_idx) & (opp_bishops | opp_queens);
-        check_rays
-            .push(self.negative_rays(Direction::Southwest, king_idx) ^ (opp_bishops | opp_queens));
-
-        check_sources |= self.negative_rays(Direction::East, king_idx) & (opp_rooks | opp_queens);
-        check_rays.push(self.negative_rays(Direction::East, king_idx) ^ (opp_rooks | opp_queens));
-
-        check_sources |= self.negative_rays(Direction::West, king_idx) & (opp_rooks | opp_queens);
-        check_rays.push(self.negative_rays(Direction::West, king_idx) ^ (opp_rooks | opp_queens));
-
-        (check_sources, check_rays)
+    pub fn maybe_piece_at(&self, indice: Indice) -> Option<(Piece, Side)> {
+        if self.white().pawns().contains(indice) {
+            Some((Piece::Pawn, Side::White))
+        } else if self.black().pawns().contains(indice) {
+            Some((Piece::Pawn, Side::Black))
+        } else if self.white().knights().contains(indice) {
+            Some((Piece::Knight, Side::White))
+        } else if self.black().knights().contains(indice) {
+            Some((Piece::Knight, Side::Black))
+        } else if self.white().bishops().contains(indice) {
+            Some((Piece::Bishop, Side::White))
+        } else if self.black().bishops().contains(indice) {
+            Some((Piece::Bishop, Side::Black))
+        } else if self.white().rooks().contains(indice) {
+            Some((Piece::Rook, Side::White))
+        } else if self.black().rooks().contains(indice) {
+            Some((Piece::Rook, Side::Black))
+        } else if self.white().queens().contains(indice) {
+            Some((Piece::Queen, Side::White))
+        } else if self.black().queens().contains(indice) {
+            Some((Piece::Queen, Side::Black))
+        } else if self.white().king().contains(indice) {
+            Some((Piece::King, Side::White))
+        } else if self.black().king().contains(indice) {
+            Some((Piece::King, Side::Black))
+        } else {
+            None
+        }
     }
 
-    pub fn generate_all_moves(&self, side: Side) -> Vec<Move> {
-        let mut moves = Vec::new();
-        moves.extend(self.pawn_moves(side));
-        moves.extend(self.pawn_captures(side));
+    pub fn attack_map(&self, side: Side, occupied: BitBoard) -> BitBoard {
+        let pawns = self.board[side].pawns();
+        let knights = self.board[side].knights();
+        let bishops = self.board[side].bishops();
+        let rooks = self.board[side].rooks();
+        let queens = self.board[side].queens();
+        let king = self.board[side].king();
 
-        let knights = match side {
-            Side::White => self.white_knights,
-            Side::Black => self.black_knights,
-        }
-        .indices();
-        for knight in knights {
-            let all_targets = Self::knight_targets(BitBoard(1u64 << knight.0));
-            let move_targets = all_targets & self.empty_squares();
-            let attack_targets = all_targets
-                & match side {
-                    Side::White => self.black_pieces(),
-                    Side::Black => self.white_pieces(),
-                };
-            for to in move_targets.indices() {
-                moves.push(Move::new(
-                    knight,
-                    to,
-                    Piece::Knight,
-                    Piece::None,
-                    Piece::None,
-                ));
-            }
-            for to in attack_targets.indices() {
-                let captured_piece = self.piece_at(to);
-                moves.push(Move::new(
-                    knight,
-                    to,
-                    Piece::Knight,
-                    captured_piece,
-                    Piece::None,
-                ));
-            }
-        }
-
-        let bishops = match side {
-            Side::White => self.white_bishops,
-            Side::Black => self.black_bishops,
-        }
-        .indices();
-        for bishop in bishops {
-            let all_targets = self.bishop_moves(bishop);
-            let move_targets = all_targets & self.empty_squares();
-            let attack_targets = all_targets
-                & match side {
-                    Side::White => self.black_pieces(),
-                    Side::Black => self.white_pieces(),
-                };
-            for to in move_targets.indices() {
-                moves.push(Move::new(
-                    bishop,
-                    to,
-                    Piece::Bishop,
-                    Piece::None,
-                    Piece::None,
-                ));
-            }
-
-            for to in attack_targets.indices() {
-                let captured_piece = self.piece_at(to);
-                moves.push(Move::new(
-                    bishop,
-                    to,
-                    Piece::Bishop,
-                    captured_piece,
-                    Piece::None,
-                ));
-            }
-        }
-
-        let rooks = match side {
-            Side::White => self.white_rooks,
-            Side::Black => self.black_rooks,
-        }
-        .indices();
-        for rook in rooks {
-            let all_targets = self.rook_moves(rook);
-            let move_targets = all_targets & self.empty_squares();
-            let attack_targets = all_targets
-                & match side {
-                    Side::White => self.black_pieces(),
-                    Side::Black => self.white_pieces(),
-                };
-            for to in move_targets.indices() {
-                moves.push(Move::new(rook, to, Piece::Rook, Piece::None, Piece::None));
-            }
-
-            for to in attack_targets.indices() {
-                let captured_piece = self.piece_at(to);
-                moves.push(Move::new(
-                    rook,
-                    to,
-                    Piece::Rook,
-                    captured_piece,
-                    Piece::None,
-                ));
-            }
-        }
-
-        let queens = match side {
-            Side::White => self.white_queens,
-            Side::Black => self.black_queens,
-        }
-        .indices();
-        for queen in queens {
-            let all_targets = self.queen_moves(queen);
-            let move_targets = all_targets & self.empty_squares();
-            let attack_targets = all_targets
-                & match side {
-                    Side::White => self.black_pieces(),
-                    Side::Black => self.white_pieces(),
-                };
-            for to in move_targets.indices() {
-                moves.push(Move::new(queen, to, Piece::Queen, Piece::None, Piece::None));
-            }
-
-            for to in attack_targets.indices() {
-                let captured_piece = self.piece_at(to);
-                moves.push(Move::new(
-                    queen,
-                    to,
-                    Piece::Queen,
-                    captured_piece,
-                    Piece::None,
-                ));
-            }
-        }
-
-        let king = match side {
-            Side::White => self.white_king,
-            Side::Black => self.black_king,
+        let pawn_attacks = match side {
+            Side::White => pawns.shift_northwest() | pawns.shift_northeast(),
+            Side::Black => pawns.shift_southwest() | pawns.shift_southeast(),
         };
 
-        let all_targets = self.king_moves(king);
-        let move_targets = all_targets & self.empty_squares();
-        let attack_targets = all_targets
-            & match side {
-                Side::White => self.black_pieces(),
-                Side::Black => self.white_pieces(),
-            };
+        let knight_attacks = Self::knight_targets(knights);
+        let bishop_attacks = bishops
+            .indices()
+            .fold(BitBoard(0), |acc, b| acc | self.bishop_moves(b, occupied));
+        let rook_attacks = rooks
+            .indices()
+            .fold(BitBoard(0), |acc, r| acc | self.rook_moves(r, occupied));
+        let queen_attacks = queens
+            .indices()
+            .fold(BitBoard(0), |acc, q| acc | self.queen_moves(q, occupied));
+        let king_attacks = Self::king_moves(king);
+
+        pawn_attacks | knight_attacks | bishop_attacks | rook_attacks | queen_attacks | king_attacks
+    }
+
+    #[instrument(skip(self))]
+    pub fn checks(&self, side: Side) -> (BitBoard, BitBoard, BitBoard) {
+        let king = self.board[side].king();
+        let pieces = self.board[side].all();
+        let opp_pieces = self.board[side.opponent()].all();
+        let opp_knights = self.board[side.opponent()].knights();
+        let opp_bishops = self.board[side.opponent()].bishops();
+        let opp_rooks = self.board[side.opponent()].rooks();
+        let opp_queens = self.board[side.opponent()].queens();
+
+        let king_idx = king.sole();
+
+        // Leaper checks: knights, and pawns via symmetry (the squares an enemy
+        // pawn checks our king from = our own pawn-attack pattern from the king).
+        let opp_pawns = self.board[side.opponent()].pawns();
+        let mut checkers = (TABLES.knight[usize::from(king_idx)] & opp_knights)
+            | (TABLES.pawn_attacks[side as usize][usize::from(king_idx)] & opp_pawns);
+        let mut check_span = BitBoard(0);
+        let mut blockers = BitBoard(0);
+
+        let mut snipers = BitBoard(0);
+
+        let orth = TABLES.rays[Direction::North as usize][usize::from(king_idx)]
+            | TABLES.rays[Direction::South as usize][usize::from(king_idx)]
+            | TABLES.rays[Direction::East as usize][usize::from(king_idx)]
+            | TABLES.rays[Direction::West as usize][usize::from(king_idx)];
+        snipers |= orth & (opp_rooks | opp_queens);
+
+        let diag = TABLES.rays[Direction::Northeast as usize][usize::from(king_idx)]
+            | TABLES.rays[Direction::Northwest as usize][usize::from(king_idx)]
+            | TABLES.rays[Direction::Southeast as usize][usize::from(king_idx)]
+            | TABLES.rays[Direction::Southwest as usize][usize::from(king_idx)];
+        snipers |= diag & (opp_bishops | opp_queens);
+
+        for sniper in snipers.indices() {
+            let seg = Board::between(king_idx, sniper);
+            let b = seg & (pieces | opp_pieces);
+            if b.is_empty() {
+                checkers |= sniper.into();
+                check_span |= seg;
+            } else if b.count() == 1 {
+                blockers |= b;
+            }
+        }
+        let pinned = blockers & pieces;
+
+        (checkers, check_span, pinned)
+    }
+
+    #[instrument(skip(self))]
+    pub fn generate_all_moves(&self, side: Side) -> MoveArray {
+        let mut moves = MoveArray::new();
+
+        let empty = self.empty_squares();
+
+        self.pawn_moves(side, &mut moves, empty);
+        self.pawn_captures(side, &mut moves);
+
+        let opp_pieces = self.board[side.opponent()].all();
+        let pieces = self.board[side].all();
+        // Full occupancy with our king removed: sliders must see "through" the
+        // king's current square so retreating along a check ray is detected.
+        let occ_no_king = (pieces | opp_pieces) & !self.board[side].king();
+        let all_occ = pieces | opp_pieces;
+
+        let knights = self.board[side].knights();
+
+        for knight in knights.indices() {
+            let all_targets = TABLES.knight[usize::from(knight)];
+            let move_targets = all_targets & empty;
+
+            for to in move_targets.indices() {
+                moves.push(Move::moved(knight, to, Piece::Knight));
+            }
+            for to in (all_targets & opp_pieces).indices() {
+                let captured_piece = self.piece_at(to);
+                moves.push(Move::captured(knight, to, Piece::Knight, captured_piece));
+            }
+        }
+
+        let bishops = self.board[side].bishops();
+
+        for bishop in bishops.indices() {
+            let all_targets = self.bishop_moves(bishop, all_occ);
+            let move_targets = all_targets & empty;
+
+            for to in move_targets.indices() {
+                moves.push(Move::moved(bishop, to, Piece::Bishop));
+            }
+
+            for to in (all_targets & opp_pieces).indices() {
+                let captured_piece = self.piece_at(to);
+                moves.push(Move::captured(bishop, to, Piece::Bishop, captured_piece));
+            }
+        }
+
+        let rooks = self.board[side].rooks();
+        for rook in rooks.indices() {
+            let all_targets = self.rook_moves(rook, all_occ);
+            let move_targets = all_targets & empty;
+
+            for to in move_targets.indices() {
+                moves.push(Move::moved(rook, to, Piece::Rook));
+            }
+
+            for to in (all_targets & opp_pieces).indices() {
+                let captured_piece = self.piece_at(to);
+                moves.push(Move::captured(rook, to, Piece::Rook, captured_piece));
+            }
+        }
+
+        let queens = self.board[side].queens();
+
+        for queen in queens.indices() {
+            let all_targets = self.queen_moves(queen, all_occ);
+            let move_targets = all_targets & empty;
+
+            for to in move_targets.indices() {
+                moves.push(Move::moved(queen, to, Piece::Queen));
+            }
+
+            for to in (all_targets & opp_pieces).indices() {
+                let captured_piece = self.piece_at(to);
+                moves.push(Move::captured(queen, to, Piece::Queen, captured_piece));
+            }
+        }
+
+        let king = self.board[side].king().sole();
+
+        let all_targets = TABLES.king[usize::from(king)];
+        let move_targets = all_targets & empty;
+
         for to in move_targets.indices() {
-            moves.push(Move::new(
-                king.indices().next().expect("King MUST exist on the map"),
-                to,
-                Piece::King,
-                Piece::None,
-                Piece::None,
-            ));
+            moves.push(Move::moved(king, to, Piece::King));
         }
 
-        for to in attack_targets.indices() {
+        for to in (all_targets & opp_pieces).indices() {
             let captured_piece = self.piece_at(to);
-            moves.push(Move::new(
-                king.indices().next().expect("King MUST exist on the map"),
-                to,
-                Piece::King,
-                captured_piece,
-                Piece::None,
-            ));
+            moves.push(Move::captured(king, to, Piece::King, captured_piece));
         }
+
+        let attacks = self.attack_map(side.opponent(), occ_no_king);
 
         // Castle
-        match side {
-            Side::White => {
-                if self.white_short_castle_available {
-                    moves.push(Move::new(
-                        king.indices().next().expect("King MUST exist on the map"),
-                        king.shift_east()
-                            .shift_east()
-                            .indices()
-                            .next()
-                            .expect("King MUST exist on the map"),
-                        Piece::King,
-                        Piece::None,
-                        Piece::None,
-                    ));
-                }
-            }
-            Side::Black => {
-                if self.black_short_castle_available {
-                    moves.push(Move::new(
-                        king.indices().next().expect("King MUST exist on the map"),
-                        king.shift_east()
-                            .shift_east()
-                            .indices()
-                            .next()
-                            .expect("King MUST exist on the map"),
-                        Piece::King,
-                        Piece::None,
-                        Piece::None,
-                    ));
-                }
-            }
-        }
-        match side {
-            Side::White => {
-                if self.white_long_castle_available {
-                    moves.push(Move::new(
-                        king.indices().next().expect("King MUST exist on the map"),
-                        king.shift_west()
-                            .shift_west()
-                            .indices()
-                            .next()
-                            .expect("King MUST exist on the map"),
-                        Piece::King,
-                        Piece::None,
-                        Piece::None,
-                    ));
-                }
-            }
-            Side::Black => {
-                if self.black_long_castle_available {
-                    moves.push(Move::new(
-                        king.indices().next().expect("King MUST exist on the map"),
-                        king.shift_west()
-                            .shift_west()
-                            .indices()
-                            .next()
-                            .expect("King MUST exist on the map"),
-                        Piece::King,
-                        Piece::None,
-                        Piece::None,
-                    ));
-                }
-            }
+        let back_rank = side.opponent().promotion_rank(); // our own back rank
+
+        // Short (kingside): f,g empty; e,f,g not attacked.
+        let short_empty = (BitBoard::FILE_F | BitBoard::FILE_G) & back_rank;
+        let short_safe = (BitBoard::FILE_E | BitBoard::FILE_F | BitBoard::FILE_G) & back_rank;
+        if self.short_castle_available[side as usize]
+            && (all_occ & short_empty).is_empty()
+            && (attacks & short_safe).is_empty()
+        {
+            moves.push(Move::moved(
+                king,
+                (back_rank & BitBoard::FILE_G).sole(),
+                Piece::King,
+            ));
         }
 
-        println!("Board state:");
-        println!("{self}");
-        println!("Generated Moves:");
-        println!(
+        // Long (queenside): b,c,d empty; c,d,e not attacked (b may be attacked).
+        let long_empty = (BitBoard::FILE_B | BitBoard::FILE_C | BitBoard::FILE_D) & back_rank;
+        let long_safe = (BitBoard::FILE_C | BitBoard::FILE_D | BitBoard::FILE_E) & back_rank;
+        if self.long_castle_available[side as usize]
+            && (all_occ & long_empty).is_empty()
+            && (attacks & long_safe).is_empty()
+        {
+            moves.push(Move::moved(
+                king,
+                (back_rank & BitBoard::FILE_C).sole(),
+                Piece::King,
+            ));
+        }
+
+        tracing::debug!("Board state:");
+        tracing::debug!("{self}");
+        tracing::debug!("Generated Moves:");
+        tracing::debug!(
             "\t{}",
             moves
                 .iter()
@@ -904,249 +941,210 @@ impl Board {
                 .join("\n\t")
         );
 
-        // FIXME: This is wrong.
-        let (check_sources, check_rays) = self.checks(side);
-        if !check_sources.empty() {
-            moves.retain(|mv| {
-                ((!(BitBoard::from(mv.to()) & check_sources).empty())
-                    && mv.piece_moved() != Piece::King)
-                    || ((BitBoard::from(mv.to()) & check_sources).empty()
-                        && mv.piece_moved() == Piece::King)
-            });
-            println!("check_sources:");
-            println!("{check_sources:?}");
-            println!("Remaining Moves:");
-            println!(
-                "\t{}",
-                moves
-                    .iter()
-                    .map(|mv| format!("{mv:?}"))
-                    .collect::<Vec<_>>()
-                    .join("\n\t")
-            );
+        let (checkers, check_span, pinned) = self.checks(side);
+        tracing::debug!("Check Sources: {checkers:?}");
+        tracing::debug!("Pinned Pieces: {pinned:?}");
+        let targets = match checkers.count() {
+            0 => BitBoard::FULL,
+            1 => check_span | checkers,
+            _ => BitBoard::EMPTY,
+        };
+        let legal = |mv: &Move| {
+            if mv.piece_moved() == Piece::King {
+                !attacks.contains(mv.to())
+            } else if mv.en_passant() {
+                let from_bb = BitBoard::from(mv.from());
+                let to_bb = BitBoard::from(mv.to());
+                // The victim sits one step BEHIND the capture square from the
+                // mover's perspective, i.e. one step in the opponent's forward.
+                let victim_bb = BitBoard::from(mv.to().shift_forward(side.opponent()));
+
+                // Ep must still resolve any existing check: capture the checking pawn,
+                // or (rarely) land on the checking ray as a block.
+                let resolves = checkers.is_empty()
+                                    || checkers == victim_bb          // the victim is the sole checker
+                                    || targets.contains(mv.to()); // or `to` interposes on the span
+
+                // Discovered exposure: vacating two squares can only reveal sliders
+                // (leaper attacks are occupancy-independent, and removal never adds them).
+                let occ2 = (all_occ ^ from_bb ^ victim_bb) | to_bb;
+                let ksq = self.board[side].king().sole();
+
+                resolves
+                    && (self.rook_moves(ksq, occ2) & self.board[side.opponent()].straight())
+                        .is_empty()
+                    && (self.bishop_moves(ksq, occ2) & self.board[side.opponent()].diagonals())
+                        .is_empty()
+            } else {
+                targets.contains(mv.to())
+                    && (!pinned.contains(mv.from())
+                        || TABLES.line[king.0 as usize][mv.from().0 as usize].contains(mv.to()))
+            }
+        };
+
+        for mv in moves.iter() {
+            tracing::trace!("Move: {mv:?}");
+            tracing::trace!("\tDirection: {:?}", mv.direction());
+            tracing::trace!("\tLine: {:?}", mv.direction().map(|dir| Line::from(dir)));
         }
+
+        moves.retain(|mv| legal(mv));
+
+        tracing::trace!("Remaining Moves:");
+        tracing::trace!(
+            "\t{}",
+            moves
+                .iter()
+                .map(|mv| format!("{mv:?}"))
+                .collect::<Vec<_>>()
+                .join("\n\t")
+        );
 
         moves
     }
 
     pub fn make_move(&mut self, mv: Move, side: Side) {
-        println!("Making move: {mv:?}");
+        tracing::debug!("Making move: {mv:?}");
         debug_assert!(mv.to().0 < 64, "mv.to out of range");
         debug_assert!(mv.from().0 < 64, "mv.from out of range");
 
-        let (pieces, opp_pieces) = match side {
-            Side::White => (self.white_pieces(), self.black_pieces()),
-            Side::Black => (self.black_pieces(), self.white_pieces()),
-        };
+        let pieces = self.board[side].all();
+        let opp_pieces = self.board[side.opponent()].all();
 
         let from_sq = BitBoard::from(mv.from());
-
         debug_assert!(
-            !(pieces & from_sq).empty(),
+            !(pieces & from_sq).is_empty(),
             "No piece at from square {from_sq:?}"
         );
 
         let to_sq = BitBoard::from(mv.to());
         debug_assert!(
-            (pieces & to_sq).empty(),
+            (pieces & to_sq).is_empty(),
             "Cannot move to a square occupied by own piece {to_sq:?}"
         );
-        let is_capture = !(opp_pieces & to_sq).empty();
+
+        let is_capture = !(opp_pieces & to_sq).is_empty();
         debug_assert!(
-            !is_capture || mv.piece_captured() != Piece::None,
+            !is_capture || mv.piece_captured() != None,
             "Capture move must specify captured piece"
         );
-        let promotion_rank = match side {
-            Side::White => BitBoard(0xFF00000000000000),
-            Side::Black => BitBoard(0x00000000000000FF),
-        };
-        let pawns = match side {
-            Side::White => self.white_pawns,
-            Side::Black => self.black_pawns,
-        };
-        let is_promotion = !(promotion_rank & to_sq).empty() && !(pawns & from_sq).empty();
+
+        let promotion_rank = side.promotion_rank();
+
+        let pawns = self.board[side].pawns();
+
+        let is_promotion = !(promotion_rank & to_sq).is_empty() && !(pawns & from_sq).is_empty();
         debug_assert!(
-            !is_promotion || mv.promotion_piece() != Piece::None,
+            !is_promotion || mv.promotion_piece() != None,
             "Promotion move must specify promotion piece"
         );
 
         if is_capture {
-            match side {
-                Side::White => match mv.piece_captured() {
-                    Piece::Pawn => self.black_pawns &= !to_sq,
-                    Piece::Knight => self.black_knights &= !to_sq,
-                    Piece::Bishop => self.black_bishops &= !to_sq,
-                    Piece::Rook => self.black_rooks &= !to_sq,
-                    Piece::Queen => self.black_queens &= !to_sq,
-                    Piece::King => self.black_king &= !to_sq,
-                    _ => panic!("Invalid captured piece"),
-                },
-                Side::Black => match mv.piece_captured() {
-                    Piece::Pawn => self.white_pawns &= !to_sq,
-                    Piece::Knight => self.white_knights &= !to_sq,
-                    Piece::Bishop => self.white_bishops &= !to_sq,
-                    Piece::Rook => self.white_rooks &= !to_sq,
-                    Piece::Queen => self.white_queens &= !to_sq,
-                    Piece::King => self.white_king &= !to_sq,
-                    _ => panic!("Invalid captured piece"),
-                },
+            let Some(piece) = mv.piece_captured() else {
+                unreachable!("Capture move must specify captured piece");
+            };
+
+            self.board[side.opponent()][piece] &= !to_sq;
+        }
+
+        let own_back = side.opponent().promotion_rank(); // our own back rank
+        let opp_back = side.promotion_rank(); // opponent's back rank
+
+        // If the rook isn't at the corner, we can no longer castle on that side.
+        self.short_castle_available[side as usize] &=
+            !(own_back & BitBoard::FILE_H).contains(mv.from());
+        self.long_castle_available[side as usize] &=
+            !(own_back & BitBoard::FILE_A).contains(mv.from());
+
+        // If we move into the opponent's rook corner, they can no longer castle on that side.
+        self.short_castle_available[side.opponent() as usize] &=
+            !(opp_back & BitBoard::FILE_H).contains(mv.to());
+        self.long_castle_available[side.opponent() as usize] &=
+            !(opp_back & BitBoard::FILE_A).contains(mv.to());
+
+        let piece = mv.piece_moved();
+
+        // Remove the piece from the from square
+        self.board[side][piece] &= !from_sq;
+        // Add the piece to the to square
+        self.board[side][piece] |= to_sq;
+
+        // En passant is only available for the single move after a double push;
+        // clear any stale state, then re-set it below if this move is a double push.
+        self.en_passant = (BitBoard(0), BitBoard(0));
+
+        match piece {
+            Piece::Pawn => {
+                if from_sq.shift_forward(side).shift_forward(side) == to_sq {
+                    self.en_passant.0 = (to_sq.shift_east() | to_sq.shift_west())
+                        & self.board[side.opponent()].pawns();
+                    // The capture target is the square the pawn skipped over.
+                    self.en_passant.1 = to_sq.shift_forward(side.opponent());
+                }
             }
-        } else {
-            debug_assert!(
-                mv.piece_captured() == Piece::None,
-                "Non-capture move cannot specify captured piece"
-            );
+            Piece::King => {
+                // Castling: the generic code above already moved the king; relocate the rook.
+
+                if from_sq.shift_west().shift_west() == to_sq {
+                    // O-O-O: rook a-file -> d-file
+                    self.board[side][Rook] &= !(own_back & BitBoard::FILE_A);
+                    self.board[side][Rook] |= own_back & BitBoard::FILE_D;
+                } else if from_sq.shift_east().shift_east() == to_sq {
+                    // O-O: rook h-file -> f-file
+                    self.board[side][Rook] &= !(own_back & BitBoard::FILE_H);
+                    self.board[side][Rook] |= own_back & BitBoard::FILE_F;
+                }
+                self.long_castle_available[side as usize] = false;
+                self.short_castle_available[side as usize] = false;
+            }
+            _ => {}
         }
-        match side {
-            Side::White => match mv.piece_moved() {
-                Piece::Pawn => {
-                    self.white_pawns &= !from_sq;
-                    self.white_pawns |= to_sq;
-                    if to_sq.shift_south().shift_south() == from_sq {
-                        self.en_passant.0 =
-                            (to_sq.shift_east() | to_sq.shift_west()) & self.black_pawns;
-                        self.en_passant.1 = to_sq.shift_south();
-                    }
-                }
-                Piece::Knight => {
-                    self.white_knights &= !from_sq;
-                    self.white_knights |= to_sq;
-                }
-                Piece::Bishop => {
-                    self.white_bishops &= !from_sq;
-                    self.white_bishops |= to_sq;
-                }
-                Piece::Rook => {
-                    self.white_rooks &= !from_sq;
-                    self.white_rooks |= to_sq;
-                }
-                Piece::Queen => {
-                    self.white_queens &= !from_sq;
-                    self.white_queens |= to_sq;
-                }
-                Piece::King => {
-                    self.white_king &= !from_sq;
-                    self.white_king |= to_sq;
-                    // Castling
-                    if from_sq.shift_west().shift_west() == to_sq {
-                        // unset 'a1'
-                        self.white_rooks &= !BitBoard(1 << 0);
-                        // set 'c1'
-                        self.white_rooks |= BitBoard(1 << 3);
-                    } else if from_sq.shift_east().shift_east() == to_sq {
-                        // unset 'h1'
-                        self.white_rooks &= !BitBoard(1 << 7);
-                        // set 'f1'
-                        self.white_rooks |= BitBoard(1 << 5);
-                    }
-                    // FIXME: Add this logic to the rooks too
-                    self.white_long_castle_available = false;
-                    self.white_short_castle_available = false;
-                }
-                _ => panic!("Invalid moved piece"),
-            },
-            Side::Black => match mv.piece_moved() {
-                Piece::Pawn => {
-                    self.black_pawns &= !from_sq;
-                    self.black_pawns |= to_sq;
-                    if to_sq.shift_north().shift_north() == from_sq {
-                        self.en_passant.0 =
-                            (to_sq.shift_east() | to_sq.shift_west()) & self.white_pawns;
-                        self.en_passant.1 = to_sq.shift_north();
-                    }
-                }
-                Piece::Knight => {
-                    self.black_knights &= !from_sq;
-                    self.black_knights |= to_sq;
-                }
-                Piece::Bishop => {
-                    self.black_bishops &= !from_sq;
-                    self.black_bishops |= to_sq;
-                }
-                Piece::Rook => {
-                    self.black_rooks &= !from_sq;
-                    self.black_rooks |= to_sq;
-                }
-                Piece::Queen => {
-                    self.black_queens &= !from_sq;
-                    self.black_queens |= to_sq;
-                }
-                Piece::King => {
-                    self.black_king &= !from_sq;
-                    self.black_king |= to_sq;
-                    // Castling
-                    if from_sq.shift_west().shift_west() == to_sq {
-                        // unset 'a8'
-                        self.black_rooks &= !BitBoard(1 << 56);
-                        // set 'c8'
-                        self.black_rooks |= BitBoard(1 << 59);
-                    } else if from_sq.shift_east().shift_east() == to_sq {
-                        // unset 'h8'
-                        self.black_rooks &= !BitBoard(1 << 63);
-                        // set 'f8'
-                        self.black_rooks |= BitBoard(1 << 61);
-                    }
-                    // FIXME: Add this logic to the rooks too
-                    self.black_long_castle_available = false;
-                    self.black_short_castle_available = false;
-                }
-                _ => panic!("Invalid moved piece"),
-            },
-        }
+
         if is_promotion {
-            match side {
-                Side::White => {
-                    self.white_pawns &= !to_sq;
-                    match mv.promotion_piece() {
-                        Piece::Knight => self.white_knights |= to_sq,
-                        Piece::Bishop => self.white_bishops |= to_sq,
-                        Piece::Rook => self.white_rooks |= to_sq,
-                        Piece::Queen => self.white_queens |= to_sq,
-                        _ => panic!("Invalid promoted piece"),
-                    }
-                }
-                Side::Black => {
-                    self.black_pawns &= !to_sq;
-                    match mv.promotion_piece() {
-                        Piece::Knight => self.black_knights |= to_sq,
-                        Piece::Bishop => self.black_bishops |= to_sq,
-                        Piece::Rook => self.black_rooks |= to_sq,
-                        Piece::Queen => self.black_queens |= to_sq,
-                        _ => panic!("Invalid captured piece"),
-                    }
-                }
+            self.board[side][Piece::Pawn] &= !to_sq;
+            let Some(piece) = mv.promotion_piece() else {
+                panic!("Promotion move must specify promotion piece");
+            };
+
+            match piece {
+                Piece::Knight => self.board[side][Piece::Knight] |= to_sq,
+                Piece::Bishop => self.board[side][Piece::Bishop] |= to_sq,
+                Piece::Rook => self.board[side][Piece::Rook] |= to_sq,
+                Piece::Queen => self.board[side][Piece::Queen] |= to_sq,
+                Piece::Pawn | Piece::King => panic!("Invalid promoted piece"),
             }
         }
+
         if mv.en_passant() {
-            match side {
-                Side::White => {
-                    debug_assert!(!(self.black_pawns & to_sq.shift_south()).empty());
-                    self.black_pawns &= !to_sq.shift_south();
-                }
-                Side::Black => {
-                    debug_assert!(!(self.white_pawns & to_sq.shift_north()).empty());
-                    self.white_pawns &= !to_sq.shift_north();
-                }
-            }
+            // The captured pawn sits one step behind the capture square,
+            // i.e. one step in the opponent's forward direction.
+            let captured_sq = to_sq.shift_forward(side.opponent());
+            debug_assert!(
+                !(self.board[side.opponent()].pawns() & captured_sq).is_empty(),
+                "En passant capture must have a pawn to capture"
+            );
+            self.board[side.opponent()][Piece::Pawn] &= !captured_sq;
         }
     }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[repr(u8)]
 pub enum Piece {
-    None = 0,
-    Pawn = 1,
-    Knight = 2,
-    Bishop = 3,
-    Rook = 4,
-    Queen = 5,
-    King = 6,
+    Pawn = 0,
+    Knight = 1,
+    Bishop = 2,
+    Rook = 3,
+    Queen = 4,
+    King = 5,
+}
+impl Piece {
+    pub const NONE: u8 = 6;
 }
 
 impl Display for Piece {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let s = match self {
-            Piece::None => "None",
             Piece::Pawn => "Pawn",
             Piece::Knight => "Knight",
             Piece::Bishop => "Bishop",
@@ -1155,85 +1153,6 @@ impl Display for Piece {
             Piece::King => "King",
         };
         write!(f, "{}", s)
-    }
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub struct Move(pub u32);
-// Bits 0-5: from square (0-63)
-// Bits 6-11: to square (0-63)
-// Bits 12-15: piece moved (1=pawn, 2=knight, 3=bishop, 4=rook, 5=queen, 6=king)
-// Bits 16-19: piece captured (0=none, 1=pawn, 2=knight, 3=bishop, 4=rook, 5=queen, 6=king)
-// Bits 20-23: promotion piece (0=none, 2=knight, 3=bishop, 4=rook, 5=queen)
-// Bit 24: En passant
-impl Move {
-    #[inline]
-    pub fn inner(self) -> u32 {
-        self.0
-    }
-
-    pub fn new(
-        from: Indice,
-        to: Indice,
-        piece_moved: Piece,
-        piece_captured: Piece,
-        promotion_piece: Piece,
-    ) -> Move {
-        // println!("Creating move from: {from:?}, to: {to:?}, piece_moved: {piece_moved}, piece_captured: {piece_captured}, promotion_piece: {promotion_piece}");
-        debug_assert_ne!(from, to, "From should never be the same");
-        let mut value = 0u32;
-        value |= from.0 as u32 & 0x3F;
-        value |= (to.0 as u32 & 0x3F) << 6;
-        value |= (piece_moved as u32 & 0x0F) << 12;
-        value |= (piece_captured as u32 & 0x0F) << 16;
-        value |= (promotion_piece as u32 & 0x0F) << 20;
-        // println!("Encoded move value: {}", value);
-        Move(value)
-    }
-
-    pub fn mk_en_passant(from: Indice, to: Indice) -> Move {
-        let mut move_ = Move::new(from, to, Piece::Pawn, Piece::None, Piece::None);
-        move_.0 |= 1 << 24;
-        move_
-    }
-
-    #[inline]
-    pub fn from(self) -> Indice {
-        Indice((self.0 & 0x3F) as u8)
-    }
-    #[inline]
-    pub fn to(self) -> Indice {
-        Indice(((self.0 >> 6) & 0x3F) as u8)
-    }
-    #[inline]
-    pub fn piece_moved(self) -> Piece {
-        unsafe { std::mem::transmute(((self.0 >> 12) & 0x0F) as u8) }
-    }
-    #[inline]
-    pub fn piece_captured(self) -> Piece {
-        unsafe { std::mem::transmute(((self.0 >> 16) & 0x0F) as u8) }
-    }
-    #[inline]
-    pub fn promotion_piece(self) -> Piece {
-        unsafe { std::mem::transmute(((self.0 >> 20) & 0x0F) as u8) }
-    }
-    #[inline]
-    pub fn en_passant(self) -> bool {
-        (self.0 & (1 << 24)) != 0
-    }
-}
-
-impl Debug for Move {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Move")
-            .field("repr", &self.0)
-            .field("from", &self.from())
-            .field("to", &self.to())
-            .field("moved", &self.piece_moved())
-            .field("captured", &self.piece_captured())
-            .field("promoted", &self.promotion_piece())
-            .field("en_passant", &self.en_passant())
-            .finish()
     }
 }
 
@@ -1246,8 +1165,8 @@ mod move_serde_tests {
         let from = Indice(12);
         let to = Indice(28);
         let piece_moved = Piece::Pawn;
-        let piece_captured = Piece::None;
-        let promotion_piece = Piece::None;
+        let piece_captured = None;
+        let promotion_piece = None;
 
         let mv = Move::new(from, to, piece_moved, piece_captured, promotion_piece);
         assert_eq!(mv.from(), from);
@@ -1259,37 +1178,74 @@ mod move_serde_tests {
 }
 
 #[derive(Copy, Clone, Eq, PartialEq, Debug)]
+#[repr(u8)]
 pub enum Side {
-    White,
-    Black,
+    White = 0,
+    Black = 1,
+}
+impl Side {
+    #[inline]
+    pub fn opponent(self) -> Side {
+        unsafe { std::mem::transmute(self as u8 ^ 1u8) }
+    }
+
+    #[inline]
+    // rank8
+    pub fn promotion_rank(self) -> BitBoard {
+        match self {
+            Side::White => BitBoard::RANK_8,
+            Side::Black => BitBoard::RANK_1,
+        }
+    }
+
+    #[inline]
+    // rank2
+    pub fn pawn_rank(self) -> BitBoard {
+        match self {
+            Side::White => BitBoard::RANK_2,
+            Side::Black => BitBoard::RANK_7,
+        }
+    }
+
+    #[inline]
+    // rank3
+    pub fn pawn_single_push_rank(self) -> BitBoard {
+        match self {
+            Side::White => BitBoard::RANK_3,
+            Side::Black => BitBoard::RANK_6,
+        }
+    }
+
+    #[inline]
+    // rank4
+    pub fn pawn_double_push_rank(self) -> BitBoard {
+        match self {
+            Side::White => BitBoard::RANK_4,
+            Side::Black => BitBoard::RANK_5,
+        }
+    }
 }
 
 impl Board {
+    #[inline]
     pub fn king_square(&self, side: Side) -> u32 {
-        let bb = match side {
-            Side::White => self.white_king.0,
-            Side::Black => self.black_king.0,
-        };
+        let bb = self.board[side].king().0;
         debug_assert!(bb != 0);
         bb.trailing_zeros()
     }
 
+    #[inline]
     pub fn own_pieces(&self, side: Side) -> BitBoard {
-        match side {
-            Side::White => self.white_pieces(),
-            Side::Black => self.black_pieces(),
-        }
+        self.board[side].all()
     }
+    #[inline]
     pub fn opp_pieces(&self, side: Side) -> BitBoard {
-        match side {
-            Side::White => self.black_pieces(),
-            Side::Black => self.white_pieces(),
-        }
+        self.board[side.opponent()].all()
     }
 }
 
 #[derive(Clone, Copy, PartialEq)]
-pub enum VRank {
+pub enum File {
     A,
     B,
     C,
@@ -1300,39 +1256,39 @@ pub enum VRank {
     H,
 }
 
-impl Display for VRank {
+impl Display for File {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            VRank::A => write!(f, "a"),
-            VRank::B => write!(f, "b"),
-            VRank::C => write!(f, "c"),
-            VRank::D => write!(f, "d"),
-            VRank::E => write!(f, "e"),
-            VRank::F => write!(f, "f"),
-            VRank::G => write!(f, "g"),
-            VRank::H => write!(f, "h"),
+            File::A => write!(f, "a"),
+            File::B => write!(f, "b"),
+            File::C => write!(f, "c"),
+            File::D => write!(f, "d"),
+            File::E => write!(f, "e"),
+            File::F => write!(f, "f"),
+            File::G => write!(f, "g"),
+            File::H => write!(f, "h"),
         }
     }
 }
 
-impl Into<VRank> for u8 {
-    fn into(self) -> VRank {
-        match self {
-            0 => VRank::A,
-            1 => VRank::B,
-            2 => VRank::C,
-            3 => VRank::D,
-            4 => VRank::E,
-            5 => VRank::F,
-            6 => VRank::G,
-            7 => VRank::H,
+impl From<u8> for File {
+    fn from(value: u8) -> File {
+        match value {
+            0 => File::A,
+            1 => File::B,
+            2 => File::C,
+            3 => File::D,
+            4 => File::E,
+            5 => File::F,
+            6 => File::G,
+            7 => File::H,
             _ => panic!("Invalid file index"),
         }
     }
 }
 
 #[derive(Clone, Copy, PartialEq)]
-pub enum HRank {
+pub enum Rank {
     R1,
     R2,
     R3,
@@ -1343,32 +1299,32 @@ pub enum HRank {
     R8,
 }
 
-impl Display for HRank {
+impl Display for Rank {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            HRank::R1 => write!(f, "1"),
-            HRank::R2 => write!(f, "2"),
-            HRank::R3 => write!(f, "3"),
-            HRank::R4 => write!(f, "4"),
-            HRank::R5 => write!(f, "5"),
-            HRank::R6 => write!(f, "6"),
-            HRank::R7 => write!(f, "7"),
-            HRank::R8 => write!(f, "8"),
+            Rank::R1 => write!(f, "1"),
+            Rank::R2 => write!(f, "2"),
+            Rank::R3 => write!(f, "3"),
+            Rank::R4 => write!(f, "4"),
+            Rank::R5 => write!(f, "5"),
+            Rank::R6 => write!(f, "6"),
+            Rank::R7 => write!(f, "7"),
+            Rank::R8 => write!(f, "8"),
         }
     }
 }
 
-impl Into<HRank> for u8 {
-    fn into(self) -> HRank {
-        match self {
-            0 => HRank::R1,
-            1 => HRank::R2,
-            2 => HRank::R3,
-            3 => HRank::R4,
-            4 => HRank::R5,
-            5 => HRank::R6,
-            6 => HRank::R7,
-            7 => HRank::R8,
+impl From<u8> for Rank {
+    fn from(value: u8) -> Rank {
+        match value {
+            0 => Rank::R1,
+            1 => Rank::R2,
+            2 => Rank::R3,
+            3 => Rank::R4,
+            4 => Rank::R5,
+            5 => Rank::R6,
+            6 => Rank::R7,
+            7 => Rank::R8,
             _ => panic!("Invalid rank index"),
         }
     }
@@ -1376,82 +1332,85 @@ impl Into<HRank> for u8 {
 
 #[derive(Clone, Copy)]
 pub struct Square {
-    pub v_rank: VRank,
-    pub h_rank: HRank,
+    pub file: File,
+    pub rank: Rank,
 }
 
 impl Display for Square {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}{}", self.v_rank, self.h_rank)
+        write!(f, "{}{}", self.file, self.rank)
     }
 }
 
 impl From<Indice> for Square {
     fn from(idx: Indice) -> Square {
-        let v_rank: VRank = (idx.0 % 8).into();
-        let h_rank: HRank = (idx.0 / 8).into();
-        Square { v_rank, h_rank }
+        let v_rank: File = (idx.0 % 8).into();
+        let h_rank: Rank = (idx.0 / 8).into();
+        Square {
+            file: v_rank,
+            rank: h_rank,
+        }
     }
 }
 
 impl From<Square> for Indice {
     fn from(square: Square) -> Indice {
-        let v_index = match square.v_rank {
-            VRank::A => 0,
-            VRank::B => 1,
-            VRank::C => 2,
-            VRank::D => 3,
-            VRank::E => 4,
-            VRank::F => 5,
-            VRank::G => 6,
-            VRank::H => 7,
+        let v_index = match square.file {
+            File::A => 0,
+            File::B => 1,
+            File::C => 2,
+            File::D => 3,
+            File::E => 4,
+            File::F => 5,
+            File::G => 6,
+            File::H => 7,
         };
-        let h_index = match square.h_rank {
-            HRank::R1 => 0,
-            HRank::R2 => 1,
-            HRank::R3 => 2,
-            HRank::R4 => 3,
-            HRank::R5 => 4,
-            HRank::R6 => 5,
-            HRank::R7 => 6,
-            HRank::R8 => 7,
+        let h_index = match square.rank {
+            Rank::R1 => 0,
+            Rank::R2 => 1,
+            Rank::R3 => 2,
+            Rank::R4 => 3,
+            Rank::R5 => 4,
+            Rank::R6 => 5,
+            Rank::R7 => 6,
+            Rank::R8 => 7,
         };
         Indice(h_index * 8 + v_index)
     }
 }
 
 impl Square {
-    pub fn new(v_rank: VRank, h_rank: HRank) -> Square {
-        Square { v_rank, h_rank }
+    pub fn new(file: File, rank: Rank) -> Square {
+        Square { file, rank }
     }
 
     pub fn shift_north(&self) -> Square {
         Square {
-            v_rank: self.v_rank,
-            h_rank: match self.h_rank {
-                HRank::R1 => HRank::R2,
-                HRank::R2 => HRank::R3,
-                HRank::R3 => HRank::R4,
-                HRank::R4 => HRank::R5,
-                HRank::R5 => HRank::R6,
-                HRank::R6 => HRank::R7,
-                HRank::R7 => HRank::R8,
-                HRank::R8 => panic!("Cannot shift north from rank 8"),
+            file: self.file,
+            rank: match self.rank {
+                Rank::R1 => Rank::R2,
+                Rank::R2 => Rank::R3,
+                Rank::R3 => Rank::R4,
+                Rank::R4 => Rank::R5,
+                Rank::R5 => Rank::R6,
+                Rank::R6 => Rank::R7,
+                Rank::R7 => Rank::R8,
+                Rank::R8 => panic!("Cannot shift north from rank 8"),
             },
         }
     }
     pub fn shift_south(&self) -> Square {
         Square {
-            v_rank: self.v_rank,
-            h_rank: match self.h_rank {
-                HRank::R1 => panic!("Cannot shift south from rank 1"),
-                HRank::R2 => HRank::R1,
-                HRank::R3 => HRank::R2,
-                HRank::R4 => HRank::R3,
-                HRank::R5 => HRank::R4,
-                HRank::R6 => HRank::R5,
-                HRank::R7 => HRank::R6,
-                HRank::R8 => HRank::R7,
+            file: self.file,
+            rank: match self.rank {
+                Rank::R1 => panic!("Cannot shift south from rank 1"),
+                Rank::R2 => Rank::R1,
+                Rank::R3 => Rank::R2,
+                Rank::R4 => Rank::R3,
+                Rank::R5 => Rank::R4,
+                Rank::R6 => Rank::R5,
+                Rank::R7 => Rank::R6,
+                Rank::R8 => Rank::R7,
             },
         }
     }
@@ -1461,28 +1420,31 @@ impl From<&str> for Square {
     fn from(s: &str) -> Square {
         let bytes = s.as_bytes();
         let v_rank = match bytes[0] as char {
-            'a' | 'A' => VRank::A,
-            'b' | 'B' => VRank::B,
-            'c' | 'C' => VRank::C,
-            'd' | 'D' => VRank::D,
-            'e' | 'E' => VRank::E,
-            'f' | 'F' => VRank::F,
-            'g' | 'G' => VRank::G,
-            'h' | 'H' => VRank::H,
+            'a' | 'A' => File::A,
+            'b' | 'B' => File::B,
+            'c' | 'C' => File::C,
+            'd' | 'D' => File::D,
+            'e' | 'E' => File::E,
+            'f' | 'F' => File::F,
+            'g' | 'G' => File::G,
+            'h' | 'H' => File::H,
             _ => panic!("Invalid file"),
         };
         let h_rank = match bytes[1] as char {
-            '1' => HRank::R1,
-            '2' => HRank::R2,
-            '3' => HRank::R3,
-            '4' => HRank::R4,
-            '5' => HRank::R5,
-            '6' => HRank::R6,
-            '7' => HRank::R7,
-            '8' => HRank::R8,
+            '1' => Rank::R1,
+            '2' => Rank::R2,
+            '3' => Rank::R3,
+            '4' => Rank::R4,
+            '5' => Rank::R5,
+            '6' => Rank::R6,
+            '7' => Rank::R7,
+            '8' => Rank::R8,
             _ => panic!("Invalid rank"),
         };
-        Square { v_rank, h_rank }
+        Square {
+            file: v_rank,
+            rank: h_rank,
+        }
     }
 }
 
@@ -1493,29 +1455,29 @@ impl Display for Board {
             for file in 0..8 {
                 let index = rank * 8 + file;
                 let mask = BitBoard(1u64 << index);
-                let piece = if (self.white_pawns & mask) != BitBoard(0) {
+                let piece = if (self.white().pawns() & mask) != BitBoard(0) {
                     'P'
-                } else if (self.black_pawns & mask) != BitBoard(0) {
+                } else if (self.black().pawns() & mask) != BitBoard(0) {
                     'p'
-                } else if (self.white_knights & mask) != BitBoard(0) {
+                } else if (self.white().knights() & mask) != BitBoard(0) {
                     'N'
-                } else if (self.black_knights & mask) != BitBoard(0) {
+                } else if (self.black().knights() & mask) != BitBoard(0) {
                     'n'
-                } else if (self.white_bishops & mask) != BitBoard(0) {
+                } else if (self.white().bishops() & mask) != BitBoard(0) {
                     'B'
-                } else if (self.black_bishops & mask) != BitBoard(0) {
+                } else if (self.black().bishops() & mask) != BitBoard(0) {
                     'b'
-                } else if (self.white_rooks & mask) != BitBoard(0) {
+                } else if (self.white().rooks() & mask) != BitBoard(0) {
                     'R'
-                } else if (self.black_rooks & mask) != BitBoard(0) {
+                } else if (self.black().rooks() & mask) != BitBoard(0) {
                     'r'
-                } else if (self.white_queens & mask) != BitBoard(0) {
+                } else if (self.white().queens() & mask) != BitBoard(0) {
                     'Q'
-                } else if (self.black_queens & mask) != BitBoard(0) {
+                } else if (self.black().queens() & mask) != BitBoard(0) {
                     'q'
-                } else if (self.white_king & mask) != BitBoard(0) {
+                } else if (self.white().king() & mask) != BitBoard(0) {
                     'K'
-                } else if (self.black_king & mask) != BitBoard(0) {
+                } else if (self.black().king() & mask) != BitBoard(0) {
                     'k'
                 } else {
                     '.'
@@ -1553,19 +1515,25 @@ mod tests {
 #[cfg(test)]
 mod move_tests {
     use super::*;
+    use crate::{board::Piece::Pawn, tables::TABLES};
+
     #[test]
     fn test_wpawn_push_targets() {
         let mut board = Board::empty();
-        board.white_pawns = vec!["e2".into()].into();
-        let targets = board.wpawn_single_push_targets() | board.wpawn_double_push_targets();
+        board.white_mut()[Pawn] = vec!["e2".into()].into();
+        let empty = board.empty_squares();
+        let targets = board.pawn_single_push_targets(empty, Side::White)
+            | board.pawn_double_push_targets(empty, Side::White);
         let expected_targets: BitBoard = vec!["e3".into(), "e4".into()].into();
         assert_eq!(targets.0, expected_targets.0);
     }
     #[test]
     fn test_bpawn_push_targets() {
         let mut board = Board::empty();
-        board.black_pawns = vec!["d7".into()].into();
-        let targets = board.bpawn_single_push_targets() | board.bpawn_double_push_targets();
+        board.black_mut()[Pawn] = vec!["d7".into()].into();
+        let empty = board.empty_squares();
+        let targets = board.pawn_single_push_targets(empty, Side::Black)
+            | board.pawn_double_push_targets(empty, Side::Black);
         let expected_targets: BitBoard = vec!["d6".into(), "d5".into()].into();
         assert_eq!(targets.0, expected_targets.0);
     }
@@ -1573,10 +1541,12 @@ mod move_tests {
     fn test_wpawn_push_blocked() {
         let mut board = Board::empty();
 
-        board.white_pawns = vec!["e2".into()].into();
-        board.black_pawns = vec!["e3".into()].into();
+        board.white_mut()[Pawn] = vec!["e2".into()].into();
+        board.black_mut()[Pawn] = vec!["e3".into()].into();
 
-        let targets = board.wpawn_single_push_targets() | board.wpawn_double_push_targets();
+        let empty = board.empty_squares();
+        let targets = board.pawn_single_push_targets(empty, Side::White)
+            | board.pawn_double_push_targets(empty, Side::White);
         let expected_targets: BitBoard = BitBoard(0);
         assert_eq!(targets.0, expected_targets.0);
     }
@@ -1584,10 +1554,12 @@ mod move_tests {
     fn test_many_wbpawn_push_targets() {
         let mut board = Board::empty();
 
-        board.white_pawns = vec!["a2".into(), "b2".into(), "c2".into(), "d2".into()].into();
-        board.black_pawns = vec!["c7".into(), "d7".into(), "e7".into(), "f7".into()].into();
+        board.white_mut()[Pawn] = vec!["a2".into(), "b2".into(), "c2".into(), "d2".into()].into();
+        board.black_mut()[Pawn] = vec!["c7".into(), "d7".into(), "e7".into(), "f7".into()].into();
 
-        let targets = board.wpawn_single_push_targets() | board.wpawn_double_push_targets();
+        let empty = board.empty_squares();
+        let targets = board.pawn_single_push_targets(empty, Side::White)
+            | board.pawn_double_push_targets(empty, Side::White);
         let expected_targets: BitBoard = vec![
             "a3".into(),
             "a4".into(),
@@ -1600,7 +1572,8 @@ mod move_tests {
         ]
         .into();
         assert_eq!(targets.0, expected_targets.0);
-        let targets = board.bpawn_single_push_targets() | board.bpawn_double_push_targets();
+        let targets = board.pawn_single_push_targets(empty, Side::Black)
+            | board.pawn_double_push_targets(empty, Side::Black);
         let expected_targets: BitBoard = vec![
             "c6".into(),
             "c5".into(),
@@ -1618,8 +1591,8 @@ mod move_tests {
     #[test]
     fn test_wpawn_attack_targets() {
         let mut board = Board::empty();
-        board.white_pawns = vec!["d4".into()].into();
-        let targets = board.wpawn_attack_targets();
+        board.white_mut()[Pawn] = vec!["d4".into()].into();
+        let targets = board.pawn_attack_targets(Side::White);
         let expected_targets: BitBoard = vec!["c5".into(), "e5".into()].into();
         assert_eq!(targets.0, expected_targets.0);
     }
@@ -1627,8 +1600,8 @@ mod move_tests {
     #[test]
     fn test_bpawn_attack_targets() {
         let mut board = Board::empty();
-        board.black_pawns = vec!["e5".into()].into();
-        let targets = board.bpawn_attack_targets();
+        board.black_mut()[Pawn] = vec!["e5".into()].into();
+        let targets = board.pawn_attack_targets(Side::Black);
         let expected_targets: BitBoard = vec!["d4".into(), "f4".into()].into();
         assert_eq!(targets.0, expected_targets.0);
     }
@@ -1709,7 +1682,7 @@ mod move_tests {
     fn test_ray_north() {
         let board = Board::empty();
         let square: Square = "d4".into();
-        let targets = board.positive_rays(Direction::North, square.into());
+        let targets = board.positive_rays(Direction::North, square.into(), BitBoard::EMPTY);
         let expected_targets: BitBoard =
             vec!["d5".into(), "d6".into(), "d7".into(), "d8".into()].into();
         assert_eq!(targets, expected_targets);
@@ -1718,7 +1691,7 @@ mod move_tests {
     fn test_ray_south() {
         let board = Board::empty();
         let square: Square = "d4".into();
-        let targets = board.negative_rays(Direction::South, square.into());
+        let targets = board.negative_rays(Direction::South, square.into(), BitBoard::EMPTY);
         let expected_targets: BitBoard = vec!["d3".into(), "d2".into(), "d1".into()].into();
         assert_eq!(targets, expected_targets);
     }
@@ -1727,7 +1700,7 @@ mod move_tests {
     fn test_ray_east() {
         let board = Board::empty();
         let square: Square = "d4".into();
-        let targets = board.positive_rays(Direction::East, square.into());
+        let targets = board.positive_rays(Direction::East, square.into(), BitBoard::EMPTY);
         let expected_targets: BitBoard =
             vec!["e4".into(), "f4".into(), "g4".into(), "h4".into()].into();
         assert_eq!(targets, expected_targets);
@@ -1737,7 +1710,7 @@ mod move_tests {
     fn test_ray_west() {
         let board = Board::empty();
         let square: Square = "d4".into();
-        let targets = board.negative_rays(Direction::West, square.into());
+        let targets = board.negative_rays(Direction::West, square.into(), BitBoard::EMPTY);
         let expected_targets: BitBoard = vec!["c4".into(), "b4".into(), "a4".into()].into();
         assert_eq!(targets, expected_targets);
     }
@@ -1746,7 +1719,7 @@ mod move_tests {
     fn test_ray_northeast() {
         let board = Board::empty();
         let square: Square = "d4".into();
-        let targets = board.positive_rays(Direction::Northeast, square.into());
+        let targets = board.positive_rays(Direction::Northeast, square.into(), BitBoard::EMPTY);
         let expected_targets: BitBoard =
             vec!["e5".into(), "f6".into(), "g7".into(), "h8".into()].into();
         assert_eq!(targets, expected_targets);
@@ -1756,7 +1729,7 @@ mod move_tests {
     fn test_ray_northwest() {
         let board = Board::empty();
         let square: Square = "d4".into();
-        let targets = board.positive_rays(Direction::Northwest, square.into());
+        let targets = board.positive_rays(Direction::Northwest, square.into(), BitBoard::EMPTY);
         let expected_targets: BitBoard = vec!["c5".into(), "b6".into(), "a7".into()].into();
         assert_eq!(targets, expected_targets);
     }
@@ -1765,7 +1738,7 @@ mod move_tests {
     fn test_ray_southeast() {
         let board = Board::empty();
         let square: Square = "d4".into();
-        let targets = board.negative_rays(Direction::Southeast, square.into());
+        let targets = board.negative_rays(Direction::Southeast, square.into(), BitBoard::EMPTY);
         let expected_targets: BitBoard = vec!["e3".into(), "f2".into(), "g1".into()].into();
         assert_eq!(targets, expected_targets);
     }
@@ -1774,7 +1747,7 @@ mod move_tests {
     fn test_ray_southwest() {
         let board = Board::empty();
         let square: Square = "d4".into();
-        let targets = board.negative_rays(Direction::Southwest, square.into());
+        let targets = board.negative_rays(Direction::Southwest, square.into(), BitBoard::EMPTY);
         let expected_targets: BitBoard = vec!["c3".into(), "b2".into(), "a1".into()].into();
         assert_eq!(targets, expected_targets);
     }
@@ -1782,9 +1755,10 @@ mod move_tests {
     #[test]
     fn test_ray_blocked() {
         let mut board = Board::empty();
-        board.white_pawns = vec!["d6".into()].into();
+        board.white_mut()[Pawn] = vec!["d6".into()].into();
         let square: Square = "d4".into();
-        let targets = board.positive_rays(Direction::North, square.into());
+        let occ = !board.empty_squares();
+        let targets = board.positive_rays(Direction::North, square.into(), occ);
         let expected_targets: BitBoard = vec!["d5".into(), "d6".into()].into();
         assert_eq!(targets, expected_targets);
     }
@@ -1792,12 +1766,13 @@ mod move_tests {
     #[test]
     fn test_ray_blocked_multiple() {
         let mut board = Board::empty();
-        board.white_pawns = vec!["d6".into(), "f4".into()].into();
+        board.white_mut()[Pawn] = vec!["d6".into(), "f4".into()].into();
         let square: Square = "d4".into();
-        let targets_north = board.positive_rays(Direction::North, square.into());
+        let occ = !board.empty_squares();
+        let targets_north = board.positive_rays(Direction::North, square.into(), occ);
         let expected_targets_north: BitBoard = vec!["d5".into(), "d6".into()].into();
         assert_eq!(targets_north, expected_targets_north);
-        let targets_east = board.positive_rays(Direction::East, square.into());
+        let targets_east = board.positive_rays(Direction::East, square.into(), occ);
         let expected_targets_east: BitBoard = vec!["e4".into(), "f4".into()].into();
         assert_eq!(targets_east, expected_targets_east);
     }
@@ -1805,9 +1780,10 @@ mod move_tests {
     #[test]
     fn test_ray_west_blocked() {
         let mut board = Board::empty();
-        board.white_pawns = vec!["b4".into()].into(); // blocker to the West
+        board.white_mut()[Pawn] = vec!["b4".into()].into(); // blocker to the West
         let src: Square = "d4".into();
-        let targets = board.negative_rays(Direction::West, src.into());
+        let occ = !board.empty_squares();
+        let targets = board.negative_rays(Direction::West, src.into(), occ);
         let expected: BitBoard = vec!["c4".into(), "b4".into()].into();
         assert_eq!(targets, expected);
     }
@@ -1815,9 +1791,10 @@ mod move_tests {
     #[test]
     fn test_ray_south_blocked() {
         let mut board = Board::empty();
-        board.white_pawns = vec!["d2".into()].into(); // blocker to the South
+        board.white_mut()[Pawn] = vec!["d2".into()].into(); // blocker to the South
         let src: Square = "d4".into();
-        let targets = board.negative_rays(Direction::South, src.into());
+        let occ = !board.empty_squares();
+        let targets = board.negative_rays(Direction::South, src.into(), occ);
         let expected: BitBoard = vec!["d3".into(), "d2".into()].into();
         assert_eq!(targets, expected);
     }
@@ -1825,8 +1802,8 @@ mod move_tests {
     #[test]
     fn test_king_moves() {
         let mut board = Board::empty();
-        board.white_king = vec!["d4".into()].into();
-        let targets = board.king_moves(board.white_king);
+        board.white_mut()[Piece::King] = vec!["d4".into()].into();
+        let targets: BitBoard = TABLES.king[usize::from(board.white().king().sole())];
         let expected_targets: BitBoard = vec![
             "c4".into(),
             "e4".into(),
@@ -1844,8 +1821,8 @@ mod move_tests {
     #[test]
     fn test_king_moves_edge() {
         let mut board = Board::empty();
-        board.white_king = vec!["a1".into()].into();
-        let targets = board.king_moves(board.white_king);
+        board.white_mut()[Piece::King] = vec!["a1".into()].into();
+        let targets: BitBoard = TABLES.king[usize::from(board.white().king().sole())];
         let expected_targets: BitBoard = vec!["a2".into(), "b1".into(), "b2".into()].into();
         assert_eq!(targets, expected_targets);
     }
@@ -1853,8 +1830,8 @@ mod move_tests {
     #[test]
     fn test_king_moves_corner() {
         let mut board = Board::empty();
-        board.white_king = vec!["h8".into()].into();
-        let targets = board.king_moves(board.white_king);
+        board.white_mut()[Piece::King] = vec!["h8".into()].into();
+        let targets: BitBoard = TABLES.king[usize::from(board.white().king().sole())];
         let expected_targets: BitBoard = vec!["h7".into(), "g8".into(), "g7".into()].into();
         assert_eq!(targets, expected_targets);
     }
@@ -1862,9 +1839,10 @@ mod move_tests {
     #[test]
     fn test_rook_moves() {
         let mut board = Board::empty();
-        board.white_rooks = vec!["d4".into()].into();
+        board.white_mut()[Piece::Rook] = vec!["d4".into()].into();
         let d4: Square = "d4".into();
-        let targets = board.rook_moves(d4.into());
+        let occ = !board.empty_squares();
+        let targets = board.rook_moves(d4.into(), occ);
         let expected_targets: BitBoard = vec![
             "d5".into(),
             "d6".into(),
@@ -1887,10 +1865,11 @@ mod move_tests {
     #[test]
     fn test_rook_move_blocked() {
         let mut board = Board::empty();
-        board.white_rooks = vec!["d4".into()].into();
-        board.black_pawns = vec!["d6".into(), "f4".into()].into();
+        board.white_mut()[Piece::Rook] = vec!["d4".into()].into();
+        board.black_mut()[Pawn] = vec!["d6".into(), "f4".into()].into();
         let d4: Square = "d4".into();
-        let targets = board.rook_moves(d4.into());
+        let occ = !board.empty_squares();
+        let targets = board.rook_moves(d4.into(), occ);
         let expected_targets: BitBoard = vec![
             "d5".into(),
             "d6".into(),
@@ -1910,9 +1889,10 @@ mod move_tests {
     #[test]
     fn test_bishop_moves() {
         let mut board = Board::empty();
-        board.white_bishops = vec!["d4".into()].into();
+        board.white_mut()[Piece::Bishop] = vec!["d4".into()].into();
         let d4: Square = "d4".into();
-        let targets = board.bishop_moves(d4.into());
+        let occ = !board.empty_squares();
+        let targets = board.bishop_moves(d4.into(), occ);
         let expected_targets: BitBoard = vec![
             "e5".into(),
             "f6".into(),
@@ -1935,10 +1915,11 @@ mod move_tests {
     #[test]
     fn test_bishop_move_blocked() {
         let mut board = Board::empty();
-        board.white_bishops = vec!["d4".into()].into();
-        board.black_pawns = vec!["f6".into(), "b6".into()].into();
+        board.white_mut()[Piece::Bishop] = vec!["d4".into()].into();
+        board.black_mut()[Pawn] = vec!["f6".into(), "b6".into()].into();
         let d4: Square = "d4".into();
-        let targets = board.bishop_moves(d4.into());
+        let occ = !board.empty_squares();
+        let targets = board.bishop_moves(d4.into(), occ);
         let expected_targets: BitBoard = vec![
             "e5".into(),
             "f6".into(),
@@ -1958,9 +1939,10 @@ mod move_tests {
     #[test]
     fn test_queen_moves() {
         let mut board = Board::empty();
-        board.white_queens = vec!["d4".into()].into();
+        board.white_mut()[Piece::Queen] = vec!["d4".into()].into();
         let d4: Square = "d4".into();
-        let targets = board.queen_moves(d4.into());
+        let occ = !board.empty_squares();
+        let targets = board.queen_moves(d4.into(), occ);
         let expected_targets: BitBoard = vec![
             // Rook moves
             "d5".into(),
@@ -1999,10 +1981,11 @@ mod move_tests {
     #[test]
     fn test_queen_move_blocked() {
         let mut board = Board::empty();
-        board.white_queens = vec!["d4".into()].into();
-        board.black_pawns = vec!["d6".into(), "f4".into(), "b6".into()].into();
+        board.white_mut()[Piece::Queen] = vec!["d4".into()].into();
+        board.black_mut()[Pawn] = vec!["d6".into(), "f4".into(), "b6".into()].into();
         let d4: Square = "d4".into();
-        let targets = board.queen_moves(d4.into());
+        let occ = !board.empty_squares();
+        let targets = board.queen_moves(d4.into(), occ);
         let expected_targets: BitBoard = vec![
             // Rook moves
             "d5".into(),
@@ -2036,24 +2019,18 @@ mod move_tests {
     #[test]
     fn test_pawn_capture() {
         let mut board = Board::empty();
-        board.white_pawns = vec!["e4".into()].into();
-        board.black_pawns = vec!["d5".into()].into();
-        let targets = board.pawn_captures(Side::White);
+        board.white_mut()[Pawn] = vec!["e4".into()].into();
+        board.black_mut()[Pawn] = vec!["d5".into()].into();
+        let mut moves = MoveArray::new();
+        board.pawn_captures(Side::White, &mut moves);
 
         assert_eq!(
-            targets[0],
-            Move::new(
-                BitBoard::from(vec![Square::from("e4")])
-                    .indices()
-                    .next()
-                    .unwrap(),
-                BitBoard::from(vec![Square::from("d5")])
-                    .indices()
-                    .next()
-                    .unwrap(),
+            *moves.iter().next().unwrap(),
+            Move::captured(
+                Square::from("e4").into(),
+                Square::from("d5").into(),
                 Piece::Pawn,
                 Piece::Pawn,
-                Piece::None
             )
         );
     }
@@ -2066,22 +2043,33 @@ mod pgn_tests {
     use crate::{
         board::{Board, Indice, Side, Square},
         pgn::parse_pgn,
+        trace,
     };
 
     #[test]
     fn test_pgn_conformance() {
+        let _trace = trace::capture();
         let mut pgn_file = std::fs::File::open("../games.pgn").unwrap();
         let mut buf = String::new();
         pgn_file.read_to_string(&mut buf).unwrap();
         let mut games = Vec::new();
+        // The lichess export mixes in variant games (Atomic, Antichess, ...)
+        // whose moves are illegal in standard chess; keep Standard games only.
+        let mut standard = true;
         for line in buf.lines() {
+            if line.starts_with("[Variant") {
+                standard = line.contains("\"Standard\"");
+            }
             if line.starts_with("1.") {
-                games.push(parse_pgn(line));
+                if standard {
+                    games.push(parse_pgn(line));
+                }
+                standard = true;
             }
         }
 
         for gr in games {
-            println!("Start playing game");
+            tracing::info!("Start playing game");
             let mut board = Board::initial();
 
             for (mw, mb) in gr.moves {
@@ -2093,13 +2081,13 @@ mod pgn_tests {
                         let piece_matches = mw.piece == mw_.piece_moved();
                         let from_matches = match (mw.from_hrank, mw.from_vrank) {
                             (None, None) => true,
-                            (None, Some(vrank)) => vrank == Square::from(mw_.from()).v_rank,
-                            (Some(hrank), None) => hrank == Square::from(mw_.from()).h_rank,
+                            (None, Some(vrank)) => vrank == Square::from(mw_.from()).file,
+                            (Some(hrank), None) => hrank == Square::from(mw_.from()).rank,
                             (Some(_), Some(_)) => unreachable!(),
                         };
                         let promotion_matches = mw
                             .promoting
-                            .map(|mwp| mwp == mw_.promotion_piece())
+                            .map(|mwp| mw_.promotion_piece() == Some(mwp))
                             .unwrap_or(true);
                         to_matches && piece_matches && from_matches && promotion_matches
                     })
@@ -2113,7 +2101,7 @@ mod pgn_tests {
                     board
                 );
                 let white_move = white_move[0];
-                println!("Making white move(pgn): {mw}");
+                tracing::debug!("Making white move(pgn): {mw}");
                 board.make_move(*white_move, Side::White);
 
                 let black_moves = board.generate_all_moves(Side::Black);
@@ -2124,13 +2112,13 @@ mod pgn_tests {
                         let piece_matches = mb.piece == mb_.piece_moved();
                         let from_matches = match (mb.from_hrank, mb.from_vrank) {
                             (None, None) => true,
-                            (None, Some(vrank)) => vrank == Square::from(mb_.from()).v_rank,
-                            (Some(hrank), None) => hrank == Square::from(mb_.from()).h_rank,
+                            (None, Some(vrank)) => vrank == Square::from(mb_.from()).file,
+                            (Some(hrank), None) => hrank == Square::from(mb_.from()).rank,
                             (Some(_), Some(_)) => unreachable!(),
                         };
                         let promotion_matches = mb
                             .promoting
-                            .map(|mbp| mbp == mb_.promotion_piece())
+                            .map(|mbp| mb_.promotion_piece() == Some(mbp))
                             .unwrap_or(true);
                         to_matches && piece_matches && from_matches && promotion_matches
                     })
@@ -2144,7 +2132,7 @@ mod pgn_tests {
                     board
                 );
                 let black_move = black_move[0];
-                println!("Making black move(pgn): {mb}");
+                tracing::debug!("Making black move(pgn): {mb}");
                 board.make_move(*black_move, Side::Black);
             }
         }

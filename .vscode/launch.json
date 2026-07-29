@@ -1,0 +1,88 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "type": "trace",
+      "request": "launch",
+      "name": "Trace: Open chessanalyzer.db",
+      "dbPath": "${workspaceFolder}/chessanalyzer.db",
+      "cwd": "${workspaceFolder}"
+    },
+    {
+      "type": "lldb",
+      "request": "launch",
+      "name": "Debug all lib tests",
+      "cargo": {
+        "args": [
+          "test",
+          "--no-run",
+          "--lib"
+        ],
+        "filter": {
+          "name": "chessanalyzer",
+          "kind": "lib"
+        }
+      },
+      "args": [
+        "--test-threads=1"
+      ],
+      "cwd": "${workspaceFolder}",
+      "sourceLanguages": [
+        "rust"
+      ]
+    },
+    {
+      "type": "lldb",
+      "request": "launch",
+      "name": "Debug single lib test (prompt)",
+      "cargo": {
+        "args": [
+          "test",
+          "--no-run",
+          "--lib"
+        ],
+        "filter": {
+          "name": "chessanalyzer",
+          "kind": "lib"
+        }
+      },
+      "args": [
+        "${input:testName}",
+        "--test-threads=1",
+        "--nocapture"
+      ],
+      "cwd": "${workspaceFolder}",
+      "sourceLanguages": [
+        "rust"
+      ]
+    },
+    {
+      "type": "lldb",
+      "request": "launch",
+      "name": "Debug server binary",
+      "cargo": {
+        "args": [
+          "build",
+          "--bin=server"
+        ],
+        "filter": {
+          "name": "server",
+          "kind": "bin"
+        }
+      },
+      "args": [],
+      "cwd": "${workspaceFolder}",
+      "sourceLanguages": [
+        "rust"
+      ]
+    }
+  ],
+  "inputs": [
+    {
+      "id": "testName",
+      "type": "promptString",
+      "description": "Test name filter (substring match, e.g. test_pgn_conformance)",
+      "default": "test_pgn_conformance"
+    }
+  ]
+}

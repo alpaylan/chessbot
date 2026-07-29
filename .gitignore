@@ -1,1 +1,7 @@
 /target
+
+# trace debugger captures
+*.db
+*.db-wal
+*.db-shm
+*.log

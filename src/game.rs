@@ -1,4 +1,7 @@
-use crate::board::{Board, Move, Side};
+use crate::{
+    board::{Board, Side},
+    moves::Move,
+};
 
 #[derive(Clone)]
 pub struct Game {

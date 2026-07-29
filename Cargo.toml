@@ -7,3 +7,9 @@ edition = "2021"
 axum = "0.8.7"
 tokio = { version = "1.48.0", features = ["full"] }
 tower-http = { version = "0.6.7", features = ["cors"] }
+# Trace capture, for stepping through a run in the trace debugger.
+# `default-features = false` takes only the capture layer (no axum/tokio/hyper).
+# Note: this is a local path dependency — it expects the trace_debugger checkout
+# to sit at ../../trace_debugger relative to this project.
+trace_debugger = { path = "../../trace_debugger", default-features = false }
+tracing = "0.1"

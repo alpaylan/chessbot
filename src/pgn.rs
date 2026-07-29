@@ -1,6 +1,6 @@
-use std::fmt::{write, Display};
+use std::fmt::Display;
 
-use crate::board::{HRank, Piece, Square, VRank};
+use crate::board::{File, Piece, Rank, Square};
 
 pub enum GameResult {
     Abandoned,
@@ -13,8 +13,8 @@ pub enum GameResult {
 pub struct Move {
     pub piece: Piece,
     pub to: Square,
-    pub from_vrank: Option<VRank>,
-    pub from_hrank: Option<HRank>,
+    pub from_vrank: Option<File>,
+    pub from_hrank: Option<Rank>,
     pub capturing: bool,
     pub checking: bool,
     pub promoting: Option<Piece>,
@@ -33,7 +33,6 @@ impl Display for Move {
         }
 
         match self.piece {
-            Piece::None => unreachable!(),
             Piece::Pawn => {}
             Piece::Knight => {
                 write!(f, "N")?;
@@ -153,8 +152,8 @@ pub fn parse_move_pgn(s: &str) -> Move {
             return Move {
                 piece: Piece::King,
                 to: Square {
-                    v_rank: VRank::A,
-                    h_rank: HRank::R1,
+                    file: File::A,
+                    rank: Rank::R1,
                 },
                 from_hrank: None,
                 from_vrank: None,
@@ -170,26 +169,26 @@ pub fn parse_move_pgn(s: &str) -> Move {
     };
 
     let h_rank = match parts.next().expect("'to' square must be specified") {
-        '1' => HRank::R1,
-        '2' => HRank::R2,
-        '3' => HRank::R3,
-        '4' => HRank::R4,
-        '5' => HRank::R5,
-        '6' => HRank::R6,
-        '7' => HRank::R7,
-        '8' => HRank::R8,
-        'O' => HRank::R1,
+        '1' => Rank::R1,
+        '2' => Rank::R2,
+        '3' => Rank::R3,
+        '4' => Rank::R4,
+        '5' => Rank::R5,
+        '6' => Rank::R6,
+        '7' => Rank::R7,
+        '8' => Rank::R8,
+        'O' => Rank::R1,
         other => panic!("Invalid move, hrank is '{other}' in '{s}'"),
     };
     let v_rank = match parts.next().expect("'to' square must be specified") {
-        'a' => VRank::A,
-        'b' => VRank::B,
-        'c' => VRank::C,
-        'd' => VRank::D,
-        'e' => VRank::E,
-        'f' => VRank::F,
-        'g' => VRank::G,
-        'h' => VRank::H,
+        'a' => File::A,
+        'b' => File::B,
+        'c' => File::C,
+        'd' => File::D,
+        'e' => File::E,
+        'f' => File::F,
+        'g' => File::G,
+        'h' => File::H,
         other => panic!("Invalid move, vrank is '{other}' in '{s}'"),
     };
 
@@ -205,28 +204,28 @@ pub fn parse_move_pgn(s: &str) -> Move {
         None if !capturing => Piece::Pawn,
         Some(v @ 'a'..='h') => {
             from_vrank = Some(match v {
-                'a' => VRank::A,
-                'b' => VRank::B,
-                'c' => VRank::C,
-                'd' => VRank::D,
-                'e' => VRank::E,
-                'f' => VRank::F,
-                'g' => VRank::G,
-                'h' => VRank::H,
+                'a' => File::A,
+                'b' => File::B,
+                'c' => File::C,
+                'd' => File::D,
+                'e' => File::E,
+                'f' => File::F,
+                'g' => File::G,
+                'h' => File::H,
                 _ => unreachable!(),
             });
             Piece::Pawn
         }
         Some(h @ '1'..='8') => {
             from_hrank = Some(match h {
-                '1' => HRank::R1,
-                '2' => HRank::R2,
-                '3' => HRank::R3,
-                '4' => HRank::R4,
-                '5' => HRank::R5,
-                '6' => HRank::R6,
-                '7' => HRank::R7,
-                '8' => HRank::R8,
+                '1' => Rank::R1,
+                '2' => Rank::R2,
+                '3' => Rank::R3,
+                '4' => Rank::R4,
+                '5' => Rank::R5,
+                '6' => Rank::R6,
+                '7' => Rank::R7,
+                '8' => Rank::R8,
                 _ => unreachable!(),
             });
             Piece::Pawn
@@ -260,7 +259,10 @@ pub fn parse_move_pgn(s: &str) -> Move {
         Some(other) => panic!("Invalid move, piece is '{other}' in '{s}'"),
     }
 
-    let to = Square { h_rank, v_rank };
+    let to = Square {
+        rank: h_rank,
+        file: v_rank,
+    };
 
     Move {
         piece,

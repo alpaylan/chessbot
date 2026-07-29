@@ -105,7 +105,7 @@ async fn get_legal_moves(State(state): State<AppState>) -> impl IntoResponse {
     let game = state.game.read().await;
     let moves = game.board.generate_all_moves(game.turn);
     let body: Body = moves
-        .into_iter()
+        .iter()
         .map(|m| m.inner().to_le_bytes())
         .flatten()
         .collect::<Vec<u8>>()
