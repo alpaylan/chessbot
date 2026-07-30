@@ -9,7 +9,6 @@ pub(crate) struct Tables {
     pub(crate) knight: [BitBoard; 64],
     pub(crate) king: [BitBoard; 64],
     pub(crate) pawn_attacks: [[BitBoard; 64]; 2],
-    pub(crate) pawn_pushes: [[BitBoard; 64]; 2],
 }
 
 pub(crate) static TABLES: LazyLock<Tables> = LazyLock::new(Tables::generate);
@@ -22,7 +21,6 @@ impl Tables {
         let knight = Self::knight_maps();
         let king = Self::king_maps();
         let pawn_attacks = Self::pawn_attack_maps();
-        let pawn_pushes = Self::pawn_push_maps();
         Tables {
             rays,
             between,
@@ -30,7 +28,6 @@ impl Tables {
             knight,
             king,
             pawn_attacks,
-            pawn_pushes,
         }
     }
 
@@ -188,25 +185,6 @@ impl Tables {
             let bb = BitBoard(1u64 << square);
             maps[0][square] = bb.shift_northeast() | bb.shift_northwest();
             maps[1][square] = bb.shift_southeast() | bb.shift_southwest();
-        }
-        maps
-    }
-
-    fn pawn_push_maps() -> [[BitBoard; 64]; 2] {
-        let mut maps = [[BitBoard(0); 64]; 2];
-        for square in 0..64 {
-            let bb = BitBoard(1u64 << square);
-            maps[0][square] = bb.shift_north();
-            maps[1][square] = bb.shift_south();
-        }
-        maps
-    }
-    fn pawn_double_push_maps() -> [[BitBoard; 64]; 2] {
-        let mut maps = [[BitBoard(0); 64]; 2];
-        for square in 0..64 {
-            let bb = BitBoard(1u64 << square);
-            maps[0][square] = bb.shift_north().shift_north();
-            maps[1][square] = bb.shift_south().shift_south();
         }
         maps
     }

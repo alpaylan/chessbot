@@ -10,6 +10,12 @@ pub struct Game {
     pub history: Vec<Board>,
 }
 
+impl Default for Game {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl Game {
     pub fn new() -> Self {
         Self {

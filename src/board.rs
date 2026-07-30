@@ -157,7 +157,7 @@ impl Shr<u32> for BitBoard {
 
 impl Debug for BitBoard {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        writeln!(f, "")?;
+        writeln!(f)?;
         for rank in (0..8).rev() {
             write!(f, "{} ", rank + 1)?;
             for file in 0..8 {
@@ -442,19 +442,19 @@ impl Board {
     }
 
     #[inline]
-    pub fn white<'a>(&'a self) -> &'a SidePieces {
+    pub fn white(&self) -> &SidePieces {
         &self.board[White]
     }
     #[inline]
-    pub fn black<'a>(&'a self) -> &'a SidePieces {
+    pub fn black(&self) -> &SidePieces {
         &self.board[Black]
     }
     #[inline]
-    pub fn white_mut<'a>(&'a mut self) -> &'a mut SidePieces {
+    pub fn white_mut(&mut self) -> &mut SidePieces {
         &mut self.board[White]
     }
     #[inline]
-    pub fn black_mut<'a>(&'a mut self) -> &'a mut SidePieces {
+    pub fn black_mut(&mut self) -> &mut SidePieces {
         &mut self.board[Black]
     }
 
@@ -547,9 +547,8 @@ impl Board {
 
     pub fn pawn_double_push_targets(&self, empty: BitBoard, side: Side) -> BitBoard {
         let single_push_targets = self.board[side].pawns().shift_forward(side) & empty;
-        let double_push_targets =
-            single_push_targets.shift_forward(side) & side.pawn_double_push_rank() & empty;
-        double_push_targets
+
+        single_push_targets.shift_forward(side) & side.pawn_double_push_rank() & empty
     }
 
     pub fn pawn_moves(&self, side: Side, moves: &mut MoveArray, empty: BitBoard) {
@@ -996,7 +995,7 @@ impl Board {
         for mv in moves.iter() {
             tracing::trace!("Move: {mv:?}");
             tracing::trace!("\tDirection: {:?}", mv.direction());
-            tracing::trace!("\tLine: {:?}", mv.direction().map(|dir| Line::from(dir)));
+            tracing::trace!("\tLine: {:?}", mv.direction().map(Line::from));
         }
 
         moves.retain(|mv| legal(mv));
@@ -1037,7 +1036,7 @@ impl Board {
 
         let is_capture = !(opp_pieces & to_sq).is_empty();
         debug_assert!(
-            !is_capture || mv.piece_captured() != None,
+            !is_capture || mv.piece_captured().is_some(),
             "Capture move must specify captured piece"
         );
 
@@ -1047,7 +1046,7 @@ impl Board {
 
         let is_promotion = !(promotion_rank & to_sq).is_empty() && !(pawns & from_sq).is_empty();
         debug_assert!(
-            !is_promotion || mv.promotion_piece() != None,
+            !is_promotion || mv.promotion_piece().is_some(),
             "Promotion move must specify promotion piece"
         );
 
@@ -1086,18 +1085,16 @@ impl Board {
         self.en_passant = (BitBoard(0), BitBoard(0));
 
         match piece {
-            Piece::Pawn => {
-                if from_sq.shift_forward(side).shift_forward(side) == to_sq {
-                    self.en_passant.0 = (to_sq.shift_east() | to_sq.shift_west())
-                        & self.board[side.opponent()].pawns();
-                    // The capture target is the square the pawn skipped over.
-                    self.en_passant.1 = to_sq.shift_forward(side.opponent());
-                    tracing::debug!(
-                        "En passant available: from\n{:?}\nto\n{:?}",
-                        self.en_passant.0,
-                        self.en_passant.1
-                    );
-                }
+            Piece::Pawn if from_sq.shift_forward(side).shift_forward(side) == to_sq => {
+                self.en_passant.0 =
+                    (to_sq.shift_east() | to_sq.shift_west()) & self.board[side.opponent()].pawns();
+                // The capture target is the square the pawn skipped over.
+                self.en_passant.1 = to_sq.shift_forward(side.opponent());
+                tracing::debug!(
+                    "En passant available: from\n{:?}\nto\n{:?}",
+                    self.en_passant.0,
+                    self.en_passant.1
+                );
             }
             Piece::King => {
                 // Castling: the generic code above already moved the king; relocate the rook.

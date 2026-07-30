@@ -10,6 +10,12 @@ pub struct MoveArray {
     len: usize,
 }
 
+impl Default for MoveArray {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl MoveArray {
     #[inline]
     pub fn new() -> Self {
@@ -156,7 +162,7 @@ impl Move {
         if captured == Piece::NONE {
             None
         } else {
-            Some(unsafe { std::mem::transmute(captured) })
+            Some(unsafe { std::mem::transmute::<u8, Piece>(captured) })
         }
     }
     #[inline]
@@ -165,7 +171,7 @@ impl Move {
         if promoted == Piece::NONE {
             None
         } else {
-            Some(unsafe { std::mem::transmute(promoted) })
+            Some(unsafe { std::mem::transmute::<u8, Piece>(promoted) })
         }
     }
     #[inline]

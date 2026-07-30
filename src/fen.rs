@@ -11,7 +11,7 @@ pub fn parse_fen(s: &str) -> Result<Board, String> {
     for (rank_count, rank) in ranks.iter().enumerate() {
         let mut file_count = 0;
         for c in rank.chars() {
-            if c.is_digit(10) {
+            if c.is_ascii_digit() {
                 file_count += c.to_digit(10).unwrap();
             } else {
                 let piece = match c {

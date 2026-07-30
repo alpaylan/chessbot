@@ -192,12 +192,9 @@ pub fn parse_move_pgn(s: &str) -> Move {
         other => panic!("Invalid move, vrank is '{other}' in '{s}'"),
     };
 
-    match parts.peek() {
-        Some('x') => {
-            capturing = true;
-            parts.next();
-        }
-        _ => {}
+    if let Some('x') = parts.peek() {
+        capturing = true;
+        parts.next();
     };
 
     let mut piece = match parts.next() {
@@ -343,7 +340,6 @@ pub fn parse_pgn(s: &str) -> GameRecord {
     };
     let moves = moves
         .chunks(2)
-        .into_iter()
         .map(|p| (p[0].clone(), p[1].clone()))
         .collect();
 
