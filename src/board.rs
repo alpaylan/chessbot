@@ -60,6 +60,13 @@ impl BitBoard {
             Side::Black => self.shift_south(),
         }
     }
+    #[inline]
+    pub fn shift_backward(&self, side: Side) -> BitBoard {
+        match side {
+            Side::White => self.shift_south(),
+            Side::Black => self.shift_north(),
+        }
+    }
 
     const NOT_FILE_A: u64 = 0xFEFEFEFEFEFEFEFE;
     const NOT_FILE_H: u64 = 0x7F7F7F7F7F7F7F7F;
@@ -521,6 +528,10 @@ impl Board {
 
         board
     }
+
+    pub fn switch_side(&mut self) {
+        self.side_to_move = self.side_to_move.opponent();
+    }
 }
 
 impl Board {
@@ -805,9 +816,9 @@ impl Board {
     }
 
     #[instrument(skip(self))]
-    pub fn generate_all_moves(&self, side: Side) -> MoveArray {
+    pub fn generate_all_moves(&self) -> MoveArray {
         let mut moves = MoveArray::new();
-
+        let side = self.side_to_move;
         let empty = self.empty_squares();
 
         self.pawn_moves(side, &mut moves, empty);
@@ -1003,11 +1014,12 @@ impl Board {
         moves
     }
 
-    pub fn make_move(&mut self, mv: Move, side: Side) {
+    pub fn make_move(&mut self, mv: Move) {
         tracing::debug!("Making move: {mv:?}");
         debug_assert!(mv.to().0 < 64, "mv.to out of range");
         debug_assert!(mv.from().0 < 64, "mv.from out of range");
 
+        let side = self.side_to_move;
         let pieces = self.board[side].all();
         let opp_pieces = self.board[side.opponent()].all();
 
@@ -1080,6 +1092,11 @@ impl Board {
                         & self.board[side.opponent()].pawns();
                     // The capture target is the square the pawn skipped over.
                     self.en_passant.1 = to_sq.shift_forward(side.opponent());
+                    tracing::debug!(
+                        "En passant available: from\n{:?}\nto\n{:?}",
+                        self.en_passant.0,
+                        self.en_passant.1
+                    );
                 }
             }
             Piece::King => {
@@ -2073,7 +2090,8 @@ mod pgn_tests {
             let mut board = Board::initial();
 
             for (mw, mb) in gr.moves {
-                let white_moves = board.generate_all_moves(Side::White);
+                board.side_to_move = Side::White;
+                let white_moves = board.generate_all_moves();
                 let white_move = white_moves
                     .iter()
                     .filter(|mw_| {
@@ -2102,9 +2120,10 @@ mod pgn_tests {
                 );
                 let white_move = white_move[0];
                 tracing::debug!("Making white move(pgn): {mw}");
-                board.make_move(*white_move, Side::White);
+                board.make_move(*white_move);
 
-                let black_moves = board.generate_all_moves(Side::Black);
+                board.side_to_move = Side::Black;
+                let black_moves = board.generate_all_moves();
                 let black_move = black_moves
                     .iter()
                     .filter(|mb_| {
@@ -2133,7 +2152,7 @@ mod pgn_tests {
                 );
                 let black_move = black_move[0];
                 tracing::debug!("Making black move(pgn): {mb}");
-                board.make_move(*black_move, Side::Black);
+                board.make_move(*black_move);
             }
         }
     }

@@ -23,5 +23,5 @@ fn record_move_generation() {
     let _trace = chessanalyzer::trace::capture();
 
     let board = Board::initial();
-    let _ = board.generate_all_moves(Side::White);
+    let _ = board.generate_all_moves();
 }

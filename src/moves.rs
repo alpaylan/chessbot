@@ -1,5 +1,8 @@
 use crate::board::{Direction, Indice, Piece};
-use std::fmt::Debug;
+use std::{
+    fmt::Debug,
+    ops::{Index, IndexMut},
+};
 
 #[derive(Clone, Debug)]
 pub struct MoveArray {
@@ -49,6 +52,32 @@ impl MoveArray {
     #[inline]
     pub fn iter(&self) -> impl Iterator<Item = &Move> {
         self.moves[..self.len].iter()
+    }
+
+    #[inline]
+    pub fn len(&self) -> usize {
+        self.len
+    }
+
+    #[inline]
+    pub fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+}
+
+impl Index<usize> for MoveArray {
+    type Output = Move;
+
+    #[inline]
+    fn index(&self, index: usize) -> &Self::Output {
+        &self.moves[index]
+    }
+}
+
+impl IndexMut<usize> for MoveArray {
+    #[inline]
+    fn index_mut(&mut self, index: usize) -> &mut Self::Output {
+        &mut self.moves[index]
     }
 }
 

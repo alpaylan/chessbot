@@ -1,20 +1,20 @@
 use std::collections::HashMap;
-use std::io::{BufRead, BufReader, Write};
-use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 
 use chessanalyzer::board::{Board, Piece, Side, Square};
 use chessanalyzer::moves::Move;
+use chessanalyzer::stockfish::Stockfish;
 
-pub fn perft(board: &Board, side: Side, depth: u32) -> u64 {
-    let moves = board.generate_all_moves(side);
+pub fn perft(board: &Board, depth: u32) -> u64 {
+    let moves = board.generate_all_moves();
     if depth == 1 {
         return moves.iter().count() as u64; // bulk counting: skip making leaf moves
     }
     let mut nodes = 0;
     for mv in moves.iter() {
         let mut b = board.clone();
-        b.make_move(*mv, side);
-        nodes += perft(&b, side.opponent(), depth - 1);
+        b.make_move(*mv);
+        b.switch_side();
+        nodes += perft(&b, depth - 1);
     }
     nodes
 }
@@ -28,15 +28,15 @@ fn to_uci(mv: &Move) -> String {
             Piece::Bishop => 'b',
             Piece::Rook => 'r',
             Piece::Queen => 'q',
-            _ => '?',
+            _ => panic!("invalid promotion piece: {p:?}"),
         });
     }
     s
 }
 
-pub fn divide(board: &Board, side: Side, depth: u32) {
+pub fn divide(board: &Board, depth: u32) {
     let mut total = 0;
-    for (mv, n) in divide_map(board, side, depth) {
+    for (mv, n) in divide_map(board, depth) {
         println!("{mv}: {n}");
         total += n;
     }
@@ -44,89 +44,25 @@ pub fn divide(board: &Board, side: Side, depth: u32) {
 }
 
 /// Perft divide as a map: root move (uci string) -> subtree node count.
-fn divide_map(board: &Board, side: Side, depth: u32) -> HashMap<String, u64> {
+fn divide_map(board: &Board, depth: u32) -> HashMap<String, u64> {
     let mut map = HashMap::new();
-    for mv in board.generate_all_moves(side).iter() {
+    for mv in board.generate_all_moves().iter() {
         let n = if depth == 1 {
             1
         } else {
             let mut b = board.clone();
-            b.make_move(*mv, side);
-            perft(&b, side.opponent(), depth - 1)
+            b.make_move(*mv);
+            b.switch_side();
+            perft(&b, depth - 1)
         };
         map.insert(to_uci(mv), n);
     }
     map
 }
 
-/// A stockfish process used as the perft oracle.
-struct Stockfish {
-    child: Child,
-    stdin: ChildStdin,
-    stdout: BufReader<ChildStdout>,
-}
-
-impl Stockfish {
-    fn spawn() -> Option<Self> {
-        let path = std::env::var("STOCKFISH").unwrap_or_else(|_| "stockfish".to_string());
-        let mut child = Command::new(path)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
-            .ok()?;
-        let stdin = child.stdin.take()?;
-        let stdout = BufReader::new(child.stdout.take()?);
-        Some(Stockfish {
-            child,
-            stdin,
-            stdout,
-        })
-    }
-
-    /// `go perft <depth>` from `fen` after playing `moves`; parses the divide output.
-    fn perft_divide(&mut self, fen: &str, moves: &[String], depth: u32) -> HashMap<String, u64> {
-        if moves.is_empty() {
-            writeln!(self.stdin, "position fen {fen}").unwrap();
-        } else {
-            writeln!(self.stdin, "position fen {fen} moves {}", moves.join(" ")).unwrap();
-        }
-        writeln!(self.stdin, "go perft {depth}").unwrap();
-        self.stdin.flush().unwrap();
-
-        let mut map = HashMap::new();
-        let mut line = String::new();
-        loop {
-            line.clear();
-            if self.stdout.read_line(&mut line).unwrap() == 0 {
-                break; // process died; return what we have
-            }
-            let line = line.trim();
-            if line.starts_with("Nodes searched") {
-                break;
-            }
-            if let Some((mv, count)) = line.split_once(':') {
-                if (4..=5).contains(&mv.len()) {
-                    if let Ok(n) = count.trim().parse::<u64>() {
-                        map.insert(mv.to_string(), n);
-                    }
-                }
-            }
-        }
-        map
-    }
-}
-
-impl Drop for Stockfish {
-    fn drop(&mut self) {
-        let _ = writeln!(self.stdin, "quit");
-        let _ = self.child.wait();
-    }
-}
-
 /// On a perft mismatch, diff our divide against stockfish's, descending into
 /// the first mismatched subtree until the culprit move is named.
-fn diagnose(fen: &str, mut side: Side, mut depth: u32) -> String {
+fn diagnose(fen: &str, mut depth: u32) -> String {
     let Some(mut sf) = Stockfish::spawn() else {
         return "(stockfish not found: install it or set STOCKFISH=/path to get an automatic divide diff)"
             .to_string();
@@ -136,7 +72,7 @@ fn diagnose(fen: &str, mut side: Side, mut depth: u32) -> String {
     let mut report = String::new();
 
     loop {
-        let ours = divide_map(&board, side, depth);
+        let ours = divide_map(&board, depth);
         let theirs = sf.perft_divide(fen, &path, depth);
         let at = if path.is_empty() {
             "root".to_string()
@@ -149,7 +85,8 @@ fn diagnose(fen: &str, mut side: Side, mut depth: u32) -> String {
         missing.sort();
         extra.sort();
         if !missing.is_empty() {
-            report += &format!("{at}: MISSING moves (stockfish generates, we don't): {missing:?}\n");
+            report +=
+                &format!("{at}: MISSING moves (stockfish generates, we don't): {missing:?}\n");
         }
         if !extra.is_empty() {
             report += &format!("{at}: ILLEGAL moves (we generate, stockfish doesn't): {extra:?}\n");
@@ -176,15 +113,15 @@ fn diagnose(fen: &str, mut side: Side, mut depth: u32) -> String {
         };
         report += &format!("{at}: {mv} subtree is {ours_n}, stockfish says {sf_n} — descending\n");
 
-        let moves = board.generate_all_moves(side);
+        let moves = board.generate_all_moves();
         let m = *moves
             .iter()
             .find(|m| to_uci(m) == *mv)
             .expect("divide key came from this move list");
         let mut b = board.clone();
-        b.make_move(m, side);
+        b.make_move(m);
         board = b;
-        side = side.opponent();
+        board.switch_side();
         path.push(mv.clone());
         depth -= 1;
     }
@@ -192,11 +129,11 @@ fn diagnose(fen: &str, mut side: Side, mut depth: u32) -> String {
 
 /// Assert a perft count; on mismatch, panic with an automatic divide diff
 /// against stockfish that names the exact missing/illegal move.
-fn assert_perft(fen: &str, side: Side, depth: u32, expected: u64) {
+fn assert_perft(fen: &str, depth: u32, expected: u64) {
     let board = Board::from_fen(fen);
-    let got = perft(&board, side, depth);
+    let got = perft(&board, depth);
     if got != expected {
-        let report = diagnose(fen, side, depth);
+        let report = diagnose(fen, depth);
         panic!("perft({depth}) = {got}, expected {expected}\n{report}");
     }
 }
@@ -220,103 +157,103 @@ mod tests {
 
     #[test]
     fn perft_initial_position() {
-        assert_perft(STARTPOS, Side::White, 1, 20);
-        assert_perft(STARTPOS, Side::White, 2, 400);
-        assert_perft(STARTPOS, Side::White, 3, 8_902);
-        assert_perft(STARTPOS, Side::White, 4, 197_281);
-        assert_perft(STARTPOS, Side::White, 5, 4_865_609);
+        assert_perft(STARTPOS, 1, 20);
+        assert_perft(STARTPOS, 2, 400);
+        assert_perft(STARTPOS, 3, 8_902);
+        assert_perft(STARTPOS, 4, 197_281);
+        assert_perft(STARTPOS, 5, 4_865_609);
     }
 
     // Castling (both sides, through check), pins, ep, checks.
     #[test]
     fn perft_kiwipete_position() {
-        assert_perft(KIWIPETE, Side::White, 1, 48);
-        assert_perft(KIWIPETE, Side::White, 2, 2_039);
-        assert_perft(KIWIPETE, Side::White, 3, 97_862);
-        assert_perft(KIWIPETE, Side::White, 4, 4_085_603);
+        assert_perft(KIWIPETE, 1, 48);
+        assert_perft(KIWIPETE, 2, 2_039);
+        assert_perft(KIWIPETE, 3, 97_862);
+        assert_perft(KIWIPETE, 4, 4_085_603);
     }
 
     // En passant legality, including ep capture exposing the king along rank 5.
     #[test]
     fn perft_position_3() {
-        assert_perft(POSITION_3, Side::White, 1, 14);
-        assert_perft(POSITION_3, Side::White, 2, 191);
-        assert_perft(POSITION_3, Side::White, 3, 2_812);
-        assert_perft(POSITION_3, Side::White, 4, 43_238);
-        assert_perft(POSITION_3, Side::White, 5, 674_624);
+        assert_perft(POSITION_3, 1, 14);
+        assert_perft(POSITION_3, 2, 191);
+        assert_perft(POSITION_3, 3, 2_812);
+        assert_perft(POSITION_3, 4, 43_238);
+        assert_perft(POSITION_3, 5, 674_624);
     }
 
     // Promotions (incl. capture-promotions and underpromotions), and
     // castling-rights removal when a rook is captured on its home square.
     #[test]
     fn perft_position_4() {
-        assert_perft(POSITION_4, Side::White, 1, 6);
-        assert_perft(POSITION_4, Side::White, 2, 264);
-        assert_perft(POSITION_4, Side::White, 3, 9_467);
-        assert_perft(POSITION_4, Side::White, 4, 422_333);
+        assert_perft(POSITION_4, 1, 6);
+        assert_perft(POSITION_4, 2, 264);
+        assert_perft(POSITION_4, 3, 9_467);
+        assert_perft(POSITION_4, 4, 422_333);
     }
 
     // Color-mirrored twin of position 4: identical counts, black to move.
     // A free white/black asymmetry test.
     #[test]
     fn perft_position_4_mirrored() {
-        assert_perft(POSITION_4_MIRRORED, Side::Black, 1, 6);
-        assert_perft(POSITION_4_MIRRORED, Side::Black, 2, 264);
-        assert_perft(POSITION_4_MIRRORED, Side::Black, 3, 9_467);
-        assert_perft(POSITION_4_MIRRORED, Side::Black, 4, 422_333);
+        assert_perft(POSITION_4_MIRRORED, 1, 6);
+        assert_perft(POSITION_4_MIRRORED, 2, 264);
+        assert_perft(POSITION_4_MIRRORED, 3, 9_467);
+        assert_perft(POSITION_4_MIRRORED, 4, 422_333);
     }
 
     // Promotions plus tactically constrained castling.
     #[test]
     fn perft_position_5() {
-        assert_perft(POSITION_5, Side::White, 1, 44);
-        assert_perft(POSITION_5, Side::White, 2, 1_486);
-        assert_perft(POSITION_5, Side::White, 3, 62_379);
-        assert_perft(POSITION_5, Side::White, 4, 2_103_487);
+        assert_perft(POSITION_5, 1, 44);
+        assert_perft(POSITION_5, 2, 1_486);
+        assert_perft(POSITION_5, 3, 62_379);
+        assert_perft(POSITION_5, 4, 2_103_487);
     }
 
     // Quiet, realistic middlegame as a general-coverage backstop.
     #[test]
     fn perft_position_6() {
-        assert_perft(POSITION_6, Side::White, 1, 46);
-        assert_perft(POSITION_6, Side::White, 2, 2_079);
-        assert_perft(POSITION_6, Side::White, 3, 89_890);
-        assert_perft(POSITION_6, Side::White, 4, 3_894_594);
+        assert_perft(POSITION_6, 1, 46);
+        assert_perft(POSITION_6, 2, 2_079);
+        assert_perft(POSITION_6, 3, 89_890);
+        assert_perft(POSITION_6, 4, 3_894_594);
     }
 
     #[test]
     #[ignore = "heavy: run with --release -- --ignored"]
     fn perft_initial_position_deep() {
-        assert_perft(STARTPOS, Side::White, 6, 119_060_324);
+        assert_perft(STARTPOS, 6, 119_060_324);
     }
 
     #[test]
     #[ignore = "heavy: run with --release -- --ignored"]
     fn perft_kiwipete_deep() {
-        assert_perft(KIWIPETE, Side::White, 5, 193_690_690);
+        assert_perft(KIWIPETE, 5, 193_690_690);
     }
 
     #[test]
     #[ignore = "heavy: run with --release -- --ignored"]
     fn perft_position_3_deep() {
-        assert_perft(POSITION_3, Side::White, 6, 11_030_083);
+        assert_perft(POSITION_3, 6, 11_030_083);
     }
 
     #[test]
     #[ignore = "heavy: run with --release -- --ignored"]
     fn perft_position_4_deep() {
-        assert_perft(POSITION_4, Side::White, 5, 15_833_292);
+        assert_perft(POSITION_4, 5, 15_833_292);
     }
 
     #[test]
     #[ignore = "heavy: run with --release -- --ignored"]
     fn perft_position_5_deep() {
-        assert_perft(POSITION_5, Side::White, 5, 89_941_194);
+        assert_perft(POSITION_5, 5, 89_941_194);
     }
 
     #[test]
     #[ignore = "heavy: run with --release -- --ignored"]
     fn perft_position_6_deep() {
-        assert_perft(POSITION_6, Side::White, 5, 164_075_551);
+        assert_perft(POSITION_6, 5, 164_075_551);
     }
 }

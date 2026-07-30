@@ -1,0 +1,176 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>perft divergence</title>
+<style>
+  :root {
+    --bg: #ffffff; --fg: #1a1a1a; --muted: #6a6a6a; --panel: #f4f4f4;
+    --light-sq: #f0d9b5; --dark-sq: #b58863;
+    --illegal: #c0392b; --missing: #2465c0; --diff: #b8860b; --same: #9a9a9a;
+    --hl-from: #f7ec5e; --hl-to: #8fd18f;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #1c1c1e; --fg: #eaeaea; --muted: #9a9a9a; --panel: #2a2a2c;
+      --light-sq: #9c8560; --dark-sq: #6b4f37;
+      --illegal: #e06055; --missing: #6ea3f0; --diff: #d4a017; --same: #777;
+      --hl-from: #a89b2e; --hl-to: #4f8f4f;
+    }
+  }
+  body { background: var(--bg); color: var(--fg); font: 14px/1.5 system-ui, sans-serif; margin: 1.5rem; }
+  h1 { font-size: 1.1rem; margin: 0 0 .25rem; }
+  .fen { font-family: ui-monospace, monospace; font-size: .8rem; color: var(--muted); word-break: break-all; }
+  .meta { margin: .75rem 0 1.25rem; }
+  .meta b { font-weight: 600; }
+  .layout { display: flex; gap: 2rem; flex-wrap: wrap; align-items: flex-start; }
+  .board { display: grid; grid-template-columns: 1.2rem repeat(8, 3rem); grid-auto-rows: 3rem; user-select: none; }
+  .board .coord { display: flex; align-items: center; justify-content: center; font-size: .7rem; color: var(--muted); }
+  .board .coord.file { grid-auto-rows: 1.2rem; height: 1.2rem; }
+  .sq { display: flex; align-items: center; justify-content: center; font-size: 2.1rem; position: relative; }
+  .sq.light { background: var(--light-sq); }
+  .sq.dark { background: var(--dark-sq); }
+  .sq.hl-from { outline: 3px solid var(--hl-from); outline-offset: -3px; }
+  .sq.hl-to { outline: 3px solid var(--hl-to); outline-offset: -3px; }
+  .sq .p.white { color: #fff; text-shadow: 0 0 2px #000, 0 1px 1px #000; }
+  .sq .p.black { color: #111; text-shadow: 0 0 2px #fff8; }
+  .lists { flex: 1; min-width: 20rem; max-width: 34rem; }
+  .group { margin-bottom: 1rem; }
+  .group h2 { font-size: .85rem; margin: 0 0 .3rem; }
+  .group h2 .n { color: var(--muted); font-weight: 400; }
+  .moves { display: flex; flex-wrap: wrap; gap: .3rem; }
+  .mv { font-family: ui-monospace, monospace; font-size: .8rem; padding: .15rem .45rem;
+        border-radius: .3rem; background: var(--panel); cursor: pointer; border: 1px solid transparent; }
+  .mv:hover, .mv.sel { border-color: currentColor; }
+  .mv.illegal { color: var(--illegal); }
+  .mv.missing { color: var(--missing); }
+  .mv.diff { color: var(--diff); }
+  .mv.same { color: var(--same); }
+  .legend { font-size: .78rem; color: var(--muted); margin-top: 1rem; }
+  .legend span { margin-right: 1rem; }
+</style>
+</head>
+<body>
+<h1>perft divergence</h1>
+<div class="meta" id="meta"></div>
+<div class="layout">
+  <div>
+    <div class="board" id="board"></div>
+    <div class="legend">
+      <span style="color: var(--illegal)">■ illegal (only we generate)</span>
+      <span style="color: var(--missing)">■ missing (only stockfish)</span>
+      <span style="color: var(--diff)">■ count mismatch</span>
+    </div>
+  </div>
+  <div class="lists" id="lists"></div>
+</div>
+<script>
+const DATA = /*__DATA__*/null;
+
+const GLYPHS = { k:"♚", q:"♛", r:"♜", b:"♝", n:"♞", p:"♟" };
+
+function renderMeta(d) {
+  const m = document.getElementById("meta");
+  const path = d.path.length ? d.path.join(" ") : "(at root)";
+  m.innerHTML =
+    `<div><b>root</b> <span class="fen">${d.rootFen}</span> — perft(${d.rootDepth})</div>` +
+    `<div><b>path</b> <span class="fen">${path}</span></div>` +
+    `<div><b>node</b> <span class="fen">${d.nodeFen}</span> — depth ${d.nodeDepth}, ${d.sideToMove} to move</div>`;
+}
+
+function renderBoard(fen) {
+  const board = document.getElementById("board");
+  board.innerHTML = "";
+  const rows = fen.split(" ")[0].split("/"); // rank 8 first
+  for (let r = 0; r < 8; r++) {
+    const rank = 8 - r;
+    const coord = document.createElement("div");
+    coord.className = "coord";
+    coord.textContent = rank;
+    board.appendChild(coord);
+    let file = 0;
+    for (const ch of rows[r]) {
+      if (ch >= "1" && ch <= "8") {
+        for (let i = 0; i < +ch; i++) { board.appendChild(square(file++, rank)); }
+      } else {
+        const sq = square(file++, rank);
+        const p = document.createElement("span");
+        p.className = "p " + (ch === ch.toUpperCase() ? "white" : "black");
+        p.textContent = GLYPHS[ch.toLowerCase()] || "?";
+        sq.appendChild(p);
+        board.appendChild(sq);
+      }
+    }
+  }
+  board.appendChild(document.createElement("div")); // corner spacer
+  for (let f = 0; f < 8; f++) {
+    const coord = document.createElement("div");
+    coord.className = "coord file";
+    coord.textContent = "abcdefgh"[f];
+    board.appendChild(coord);
+  }
+}
+
+function square(file, rank) {
+  const sq = document.createElement("div");
+  sq.className = "sq " + ((file + rank) % 2 ? "light" : "dark");
+  sq.dataset.square = "abcdefgh"[file] + rank;
+  return sq;
+}
+
+function highlight(uci) {
+  document.querySelectorAll(".sq").forEach(s => s.classList.remove("hl-from", "hl-to"));
+  document.querySelectorAll(".mv").forEach(m => m.classList.remove("sel"));
+  const from = uci.slice(0, 2), to = uci.slice(2, 4);
+  const f = document.querySelector(`[data-square="${from}"]`);
+  const t = document.querySelector(`[data-square="${to}"]`);
+  if (f) f.classList.add("hl-from");
+  if (t) t.classList.add("hl-to");
+}
+
+function renderLists(d) {
+  const groups = { illegal: [], missing: [], diff: [], same: [] };
+  const moves = new Set([...Object.keys(d.ours), ...Object.keys(d.theirs)]);
+  for (const mv of [...moves].sort()) {
+    const o = d.ours[mv], t = d.theirs[mv];
+    if (o !== undefined && t === undefined) groups.illegal.push([mv, `${o}`]);
+    else if (o === undefined && t !== undefined) groups.missing.push([mv, `${t}`]);
+    else if (o !== t) groups.diff.push([mv, `${o} vs ${t}`]);
+    else groups.same.push([mv, `${o}`]);
+  }
+  const titles = {
+    illegal: "Illegal — we generate, stockfish doesn't",
+    missing: "Missing — stockfish generates, we don't",
+    diff: "Count mismatch — ours vs stockfish",
+    same: "Agreeing",
+  };
+  const lists = document.getElementById("lists");
+  for (const key of ["illegal", "missing", "diff", "same"]) {
+    if (!groups[key].length) continue;
+    const g = document.createElement("div");
+    g.className = "group";
+    g.innerHTML = `<h2>${titles[key]} <span class="n">(${groups[key].length})</span></h2>`;
+    const wrap = document.createElement("div");
+    wrap.className = "moves";
+    for (const [mv, label] of groups[key]) {
+      const el = document.createElement("span");
+      el.className = "mv " + key;
+      el.textContent = key === "same" ? mv : `${mv} ${label}`;
+      el.title = label;
+      el.onclick = () => { highlight(mv); el.classList.add("sel"); };
+      wrap.appendChild(el);
+    }
+    g.appendChild(wrap);
+    lists.appendChild(g);
+  }
+  // Auto-highlight the most interesting move on load.
+  const first = groups.illegal[0] || groups.missing[0] || groups.diff[0];
+  if (first) highlight(first[0]);
+}
+
+renderMeta(DATA);
+renderBoard(DATA.nodeFen);
+renderLists(DATA);
+</script>
+</body>
+</html>

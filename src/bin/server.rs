@@ -103,7 +103,7 @@ async fn post_reset(State(state): State<AppState>) -> impl IntoResponse {
 
 async fn get_legal_moves(State(state): State<AppState>) -> impl IntoResponse {
     let game = state.game.read().await;
-    let moves = game.board.generate_all_moves(game.turn);
+    let moves = game.board.generate_all_moves();
     let body: Body = moves
         .iter()
         .map(|m| m.inner().to_le_bytes())

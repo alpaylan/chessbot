@@ -13,3 +13,7 @@ tower-http = { version = "0.6.7", features = ["cors"] }
 # to sit at ../../trace_debugger relative to this project.
 trace_debugger = { path = "../../trace_debugger", default-features = false }
 tracing = "0.1"
+
+[[bin]]
+name = "play"
+source = "src/bin/play.rs"

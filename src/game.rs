@@ -24,10 +24,11 @@ impl Game {
     }
 
     pub fn make_move(&mut self, mv: Move) -> Result<(), String> {
-        self.board.make_move(mv, self.turn);
+        self.board.make_move(mv);
 
         self.history.push(self.board.clone());
 
+        self.board.switch_side();
         self.turn = match self.turn {
             Side::White => Side::Black,
             Side::Black => Side::White,

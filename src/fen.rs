@@ -1,4 +1,4 @@
-use crate::board::{BitBoard, Board, File, Indice, Rank, Square};
+use crate::board::{BitBoard, Board, File, Indice, Rank, Side, Square};
 
 pub fn parse_fen(s: &str) -> Result<Board, String> {
     let parts: Vec<&str> = s.split_whitespace().collect();
@@ -65,10 +65,16 @@ pub fn parse_fen(s: &str) -> Result<Board, String> {
     if parts[3] != "-" {
         let file = File::from(parts[3].chars().next().unwrap() as u8 - b'a');
         let rank = Rank::from(parts[3].chars().nth(1).unwrap() as u8 - b'1');
-        board.en_passant = (
-            BitBoard::from(Indice::from(Square::new(file, rank))),
-            BitBoard(0),
-        );
+        let ep_target = BitBoard::from(Indice::from(Square::new(file, rank)));
+        let ep_source = if side_to_move == Side::White {
+            ep_target.shift_backward(Side::White)
+        } else {
+            ep_target.shift_backward(Side::Black)
+        };
+        let ep_source = (ep_source.shift_east()
+            & board.board[side_to_move][crate::board::Piece::Pawn])
+            | (ep_source.shift_west() & board.board[side_to_move][crate::board::Piece::Pawn]);
+        board.en_passant = (ep_source, ep_target);
     }
 
     // Parse halfmove clock
