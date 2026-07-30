@@ -156,8 +156,10 @@ pub fn print_fen(board: &Board) -> String {
         fen.push('q');
     }
 
-    if board.en_passant.0 .0 != 0 {
-        let ep_square = Square::from(board.en_passant.0.sole());
+    // `.1` is the ep TARGET square (the skipped square); `.0` is the set of
+    // pawns able to capture — possibly two of them, so never sole() it here.
+    if board.en_passant.1 .0 != 0 {
+        let ep_square = Square::from(board.en_passant.1.sole());
         let file = ep_square.file;
         let rank = ep_square.rank;
         fen.push(' ');
