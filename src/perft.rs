@@ -17,7 +17,6 @@ pub fn perft(board: &Board, depth: u32) -> u64 {
     for mv in moves.iter() {
         let mut b = board.clone();
         b.make_move(*mv);
-        b.side_to_move = b.side_to_move.opponent();
         nodes += perft(&b, depth - 1);
     }
     nodes
@@ -56,7 +55,6 @@ pub fn divide_map(board: &Board, depth: u32) -> HashMap<String, u64> {
         } else {
             let mut b = board.clone();
             b.make_move(*mv);
-            b.side_to_move = b.side_to_move.opponent();
             perft(&b, depth - 1)
         };
         map.insert(to_uci(mv), n);
@@ -117,7 +115,7 @@ pub fn diagnose_full(fen: &str, mut depth: u32) -> (String, Option<Divergence>) 
                 path: path.clone(),
                 node_fen: crate::fen::print_fen(&board),
                 node_depth: depth,
-                side_to_move: board.side_to_move,
+                side_to_move: board.side,
                 ours: o,
                 theirs: t,
             }
@@ -172,7 +170,6 @@ pub fn diagnose_full(fen: &str, mut depth: u32) -> (String, Option<Divergence>) 
         let mut b = board.clone();
         b.make_move(m);
         board = b;
-        board.switch_side();
         path.push(mv.clone());
         depth -= 1;
     }

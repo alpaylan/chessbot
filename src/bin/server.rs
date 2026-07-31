@@ -70,7 +70,7 @@ async fn index() -> impl IntoResponse {
 
 async fn get_turn(State(state): State<AppState>) -> impl IntoResponse {
     let game = state.game.read().await;
-    let turn_str = match game.turn {
+    let turn_str = match game.board.side() {
         chessanalyzer::board::Side::White => "white",
         chessanalyzer::board::Side::Black => "black",
     };

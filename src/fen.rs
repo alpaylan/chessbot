@@ -1,4 +1,7 @@
-use crate::board::{BitBoard, Board, File, Indice, Rank, Side, Square};
+use crate::{
+    board::{BitBoard, Board, EnPassant, File, Indice, Rank, Side, Square},
+    zobrist::ZOBRIST,
+};
 
 pub fn parse_fen(s: &str) -> Result<Board, String> {
     let parts: Vec<&str> = s.split_whitespace().collect();
@@ -40,13 +43,11 @@ pub fn parse_fen(s: &str) -> Result<Board, String> {
         assert!(file_count == 8, "Each rank must have 8 files");
     }
 
-    let side_to_move = match parts[1] {
+    board.side = match parts[1] {
         "w" => crate::board::Side::White,
         "b" => crate::board::Side::Black,
         _ => return Err(format!("Invalid side to move: {}", parts[1])),
     };
-
-    board.side_to_move = side_to_move;
 
     // Parse castling rights
     if parts[2] != "-" {
@@ -66,15 +67,18 @@ pub fn parse_fen(s: &str) -> Result<Board, String> {
         let file = File::from(parts[3].chars().next().unwrap() as u8 - b'a');
         let rank = Rank::from(parts[3].chars().nth(1).unwrap() as u8 - b'1');
         let ep_target = BitBoard::from(Indice::from(Square::new(file, rank)));
-        let ep_source = if side_to_move == Side::White {
+        let ep_source = if board.side == Side::White {
             ep_target.shift_backward(Side::White)
         } else {
             ep_target.shift_backward(Side::Black)
         };
         let ep_source = (ep_source.shift_east()
-            & board.board[side_to_move][crate::board::Piece::Pawn])
-            | (ep_source.shift_west() & board.board[side_to_move][crate::board::Piece::Pawn]);
-        board.en_passant = (ep_source, ep_target);
+            & board.board[board.side][crate::board::Piece::Pawn])
+            | (ep_source.shift_west() & board.board[board.side][crate::board::Piece::Pawn]);
+        board.en_passant = EnPassant {
+            capturer: ep_source,
+            target: ep_target,
+        };
     }
 
     // Parse halfmove clock
@@ -82,6 +86,8 @@ pub fn parse_fen(s: &str) -> Result<Board, String> {
 
     // Parse fullmove number
     board.fullmove_number = parts[5].parse().unwrap_or(1);
+
+    board.hash = ZOBRIST.hash_from_scratch(&board);
 
     Ok(board)
 }
@@ -127,7 +133,7 @@ pub fn print_fen(board: &Board) -> String {
         }
     }
 
-    if board.side_to_move == crate::board::Side::White {
+    if board.side == crate::board::Side::White {
         fen.push_str(" w");
     } else {
         fen.push_str(" b");
@@ -158,8 +164,8 @@ pub fn print_fen(board: &Board) -> String {
 
     // `.1` is the ep TARGET square (the skipped square); `.0` is the set of
     // pawns able to capture — possibly two of them, so never sole() it here.
-    if board.en_passant.1 .0 != 0 {
-        let ep_square = Square::from(board.en_passant.1.sole());
+    if board.en_passant.target.0 != 0 {
+        let ep_square = Square::from(board.en_passant.target.sole());
         let file = ep_square.file;
         let rank = ep_square.rank;
         fen.push(' ');

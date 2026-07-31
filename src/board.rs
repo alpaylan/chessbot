@@ -15,6 +15,7 @@ use crate::{
     },
     moves::{Move, MoveArray},
     tables::TABLES,
+    zobrist::ZOBRIST,
 };
 use tracing::instrument;
 
@@ -266,6 +267,14 @@ impl Indice {
             Side::Black => Indice(self.0 + 8),
         }
     }
+    #[inline]
+    pub fn file(&self) -> u8 {
+        self.0 % 8
+    }
+    #[inline]
+    pub fn rank(&self) -> u8 {
+        self.0 / 8
+    }
 }
 
 impl From<Indice> for BitBoard {
@@ -411,14 +420,69 @@ impl std::ops::IndexMut<Side> for BoardArray {
 }
 
 #[derive(Clone, Eq, PartialEq, Debug)]
+pub struct EnPassant {
+    pub capturer: BitBoard,
+    pub target: BitBoard,
+}
+
+#[derive(Clone, Eq, PartialEq)]
 pub struct Board {
     pub(crate) board: BoardArray,
     pub(crate) short_castle_available: [bool; 2],
     pub(crate) long_castle_available: [bool; 2],
-    pub(crate) en_passant: (BitBoard, BitBoard),
-    pub(crate) side_to_move: Side,
+    pub(crate) en_passant: EnPassant,
+    pub(crate) side: Side,
     pub(crate) halfmove_clock: u32,
     pub(crate) fullmove_number: u32,
+    pub(crate) hash: u64,
+}
+
+impl Debug for Board {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        writeln!(f, "Board {{")?;
+        writeln!(f, "  side: {:?}", self.side)?;
+        writeln!(
+            f,
+            "  short_castle_available: {:?}",
+            self.short_castle_available
+        )?;
+        writeln!(
+            f,
+            "  long_castle_available: {:?}",
+            self.long_castle_available
+        )?;
+        writeln!(f, "  en_passant: {:?}", self.en_passant)?;
+        writeln!(f, "  halfmove_clock: {}", self.halfmove_clock)?;
+        writeln!(f, "  fullmove_number: {}", self.fullmove_number)?;
+        writeln!(f, "  hash: {:#x}", self.hash)?;
+        writeln!(f, "  board:")?;
+        for rank in (0..8).rev() {
+            write!(f, "    {} ", rank + 1)?;
+            for file in 0..8 {
+                let sq = Square::new(File::from(file as u8), Rank::from(rank as u8));
+                let piece = self.maybe_piece_at(sq.into());
+                let c = match piece {
+                    Some((Piece::Pawn, Side::White)) => 'P',
+                    Some((Piece::Knight, Side::White)) => 'N',
+                    Some((Piece::Bishop, Side::White)) => 'B',
+                    Some((Piece::Rook, Side::White)) => 'R',
+                    Some((Piece::Queen, Side::White)) => 'Q',
+                    Some((Piece::King, Side::White)) => 'K',
+                    Some((Piece::Pawn, Side::Black)) => 'p',
+                    Some((Piece::Knight, Side::Black)) => 'n',
+                    Some((Piece::Bishop, Side::Black)) => 'b',
+                    Some((Piece::Rook, Side::Black)) => 'r',
+                    Some((Piece::Queen, Side::Black)) => 'q',
+                    Some((Piece::King, Side::Black)) => 'k',
+                    None => '.',
+                };
+                write!(f, "{} ", c)?;
+            }
+            writeln!(f)?;
+        }
+        writeln!(f, "    a b c d e f g h")?;
+        writeln!(f, "}}")
+    }
 }
 
 impl Board {
@@ -427,18 +491,24 @@ impl Board {
             board: BoardArray([SidePieces([BitBoard(0); 6]); 2]),
             short_castle_available: [false; 2],
             long_castle_available: [false; 2],
-            en_passant: (BitBoard(0), BitBoard(0)),
-            side_to_move: Side::White,
+            en_passant: EnPassant {
+                capturer: BitBoard(0),
+                target: BitBoard(0),
+            },
+            side: Side::White,
             halfmove_clock: 0,
             fullmove_number: 1,
+            hash: 0,
         }
     }
 
     pub fn from_fen(fen: &str) -> Board {
-        match crate::fen::parse_fen(fen) {
+        let mut board = match crate::fen::parse_fen(fen) {
             Ok(board) => board,
             Err(e) => panic!("Invalid FEN: {}: {}", fen, e),
-        }
+        };
+        board.hash = ZOBRIST.hash_from_scratch(&board);
+        board
     }
 
     #[inline]
@@ -456,6 +526,11 @@ impl Board {
     #[inline]
     pub fn black_mut(&mut self) -> &mut SidePieces {
         &mut self.board[Black]
+    }
+
+    #[inline]
+    pub fn side(&self) -> Side {
+        self.side
     }
 
     #[inline]
@@ -526,11 +601,13 @@ impl Board {
         board.short_castle_available[Black as usize] = true;
         board.long_castle_available[Black as usize] = true;
 
+        board.hash = ZOBRIST.hash_from_scratch(&board);
+
         board
     }
 
     pub fn switch_side(&mut self) {
-        self.side_to_move = self.side_to_move.opponent();
+        self.side = self.side.opponent();
     }
 }
 
@@ -600,8 +677,8 @@ impl Board {
             }
         }
 
-        for from in self.en_passant.0.indices() {
-            let to = self.en_passant.1.sole(); // `to` in en passant has to exist, so we can use `sole()` here
+        for from in self.en_passant.capturer.indices() {
+            let to = self.en_passant.target.sole(); // `to` in en passant has to exist, so we can use `sole()` here
             moves.push(Move::mk_en_passant(from, to));
         }
     }
@@ -817,7 +894,7 @@ impl Board {
     #[instrument(skip(self))]
     pub fn generate_all_moves(&self) -> MoveArray {
         let mut moves = MoveArray::new();
-        let side = self.side_to_move;
+        let side = self.side;
         let empty = self.empty_squares();
 
         self.pawn_moves(side, &mut moves, empty);
@@ -1013,14 +1090,23 @@ impl Board {
         moves
     }
 
+    #[inline]
+    fn toggle(&mut self, side: Side, piece: Piece, square: Indice) {
+        let sq_bb = BitBoard::from(square);
+        self.board[side][piece] ^= sq_bb;
+        self.hash ^= ZOBRIST.piece_hash(side, piece, square);
+    }
+
     pub fn make_move(&mut self, mv: Move) {
         tracing::debug!("Making move: {mv:?}");
         debug_assert!(mv.to().0 < 64, "mv.to out of range");
         debug_assert!(mv.from().0 < 64, "mv.from out of range");
 
-        let side = self.side_to_move;
+        let side = self.side;
         let pieces = self.board[side].all();
         let opp_pieces = self.board[side.opponent()].all();
+
+        self.halfmove_clock += 1;
 
         let from_sq = BitBoard::from(mv.from());
         debug_assert!(
@@ -1055,11 +1141,15 @@ impl Board {
                 unreachable!("Capture move must specify captured piece");
             };
 
-            self.board[side.opponent()][piece] &= !to_sq;
+            self.toggle(side.opponent(), piece, mv.to());
+
+            self.halfmove_clock = 0; // reset halfmove clock on capture
         }
 
         let own_back = side.opponent().promotion_rank(); // our own back rank
         let opp_back = side.promotion_rank(); // opponent's back rank
+
+        let state_hash = ZOBRIST.state_hash(&self);
 
         // If the rook isn't at the corner, we can no longer castle on that side.
         self.short_castle_available[side as usize] &=
@@ -1076,37 +1166,42 @@ impl Board {
         let piece = mv.piece_moved();
 
         // Remove the piece from the from square
-        self.board[side][piece] &= !from_sq;
+        self.toggle(side, piece, mv.from());
         // Add the piece to the to square
-        self.board[side][piece] |= to_sq;
+        self.toggle(side, piece, mv.to());
 
         // En passant is only available for the single move after a double push;
         // clear any stale state, then re-set it below if this move is a double push.
-        self.en_passant = (BitBoard(0), BitBoard(0));
+        self.en_passant = EnPassant {
+            capturer: BitBoard(0),
+            target: BitBoard(0),
+        };
 
         match piece {
-            Piece::Pawn if from_sq.shift_forward(side).shift_forward(side) == to_sq => {
-                self.en_passant.0 =
-                    (to_sq.shift_east() | to_sq.shift_west()) & self.board[side.opponent()].pawns();
-                // The capture target is the square the pawn skipped over.
-                self.en_passant.1 = to_sq.shift_forward(side.opponent());
-                tracing::debug!(
-                    "En passant available: from\n{:?}\nto\n{:?}",
-                    self.en_passant.0,
-                    self.en_passant.1
-                );
+            Piece::Pawn => {
+                if from_sq.shift_forward(side).shift_forward(side) == to_sq {
+                    self.en_passant.capturer = (to_sq.shift_east() | to_sq.shift_west())
+                        & self.board[side.opponent()].pawns();
+                    // The capture target is the square the pawn skipped over.
+                    self.en_passant.target = to_sq.shift_forward(side.opponent());
+                    tracing::debug!(
+                        "En passant available: from\n{:?}\nto\n{:?}",
+                        self.en_passant.capturer,
+                        self.en_passant.target
+                    );
+                }
+                self.halfmove_clock = 0; // reset halfmove clock on pawn move
             }
             Piece::King => {
                 // Castling: the generic code above already moved the king; relocate the rook.
-
                 if from_sq.shift_west().shift_west() == to_sq {
                     // O-O-O: rook a-file -> d-file
-                    self.board[side][Rook] &= !(own_back & BitBoard::FILE_A);
-                    self.board[side][Rook] |= own_back & BitBoard::FILE_D;
+                    self.toggle(side, Rook, (own_back & BitBoard::FILE_A).sole());
+                    self.toggle(side, Rook, (own_back & BitBoard::FILE_D).sole());
                 } else if from_sq.shift_east().shift_east() == to_sq {
                     // O-O: rook h-file -> f-file
-                    self.board[side][Rook] &= !(own_back & BitBoard::FILE_H);
-                    self.board[side][Rook] |= own_back & BitBoard::FILE_F;
+                    self.toggle(side, Rook, (own_back & BitBoard::FILE_H).sole());
+                    self.toggle(side, Rook, (own_back & BitBoard::FILE_F).sole());
                 }
                 self.long_castle_available[side as usize] = false;
                 self.short_castle_available[side as usize] = false;
@@ -1115,18 +1210,17 @@ impl Board {
         }
 
         if is_promotion {
-            self.board[side][Piece::Pawn] &= !to_sq;
+            self.toggle(side, Piece::Pawn, mv.to());
+
             let Some(piece) = mv.promotion_piece() else {
                 panic!("Promotion move must specify promotion piece");
             };
 
-            match piece {
-                Piece::Knight => self.board[side][Piece::Knight] |= to_sq,
-                Piece::Bishop => self.board[side][Piece::Bishop] |= to_sq,
-                Piece::Rook => self.board[side][Piece::Rook] |= to_sq,
-                Piece::Queen => self.board[side][Piece::Queen] |= to_sq,
-                Piece::Pawn | Piece::King => panic!("Invalid promoted piece"),
-            }
+            debug_assert!(
+                piece != Piece::Pawn && piece != Piece::King,
+                "Promotion piece must be Knight, Bishop, Rook, or Queen"
+            );
+            self.toggle(side, piece, mv.to());
         }
 
         if mv.en_passant() {
@@ -1137,22 +1231,41 @@ impl Board {
                 !(self.board[side.opponent()].pawns() & captured_sq).is_empty(),
                 "En passant capture must have a pawn to capture"
             );
-            self.board[side.opponent()][Piece::Pawn] &= !captured_sq;
+            self.toggle(side.opponent(), Piece::Pawn, captured_sq.sole());
         }
+
+        self.fullmove_number += if side == Side::Black { 1 } else { 0 };
+
+        self.switch_side();
+
+        self.hash ^= state_hash ^ ZOBRIST.state_hash(&self);
+
+        debug_assert_eq!(
+            self.hash,
+            ZOBRIST.hash_from_scratch(self),
+            "incremental hash drifted"
+        );
     }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[repr(u8)]
 pub enum Piece {
-    Pawn = 0,
-    Knight = 1,
-    Bishop = 2,
-    Rook = 3,
-    Queen = 4,
-    King = 5,
+    Pawn = Piece::PAWN,
+    Knight = Piece::KNIGHT,
+    Bishop = Piece::BISHOP,
+    Rook = Piece::ROOK,
+    Queen = Piece::QUEEN,
+    King = Piece::KING,
 }
+
 impl Piece {
+    pub const PAWN: u8 = 0;
+    pub const KNIGHT: u8 = 1;
+    pub const BISHOP: u8 = 2;
+    pub const ROOK: u8 = 3;
+    pub const QUEEN: u8 = 4;
+    pub const KING: u8 = 5;
     pub const NONE: u8 = 6;
 }
 
@@ -2055,7 +2168,7 @@ mod pgn_tests {
     use std::io::Read as _;
 
     use crate::{
-        board::{Board, Indice, Side, Square},
+        board::{Board, Indice, Square},
         pgn::parse_pgn,
         trace,
     };
@@ -2063,7 +2176,7 @@ mod pgn_tests {
     #[test]
     fn test_pgn_conformance() {
         let _trace = trace::capture();
-        let mut pgn_file = std::fs::File::open("../games.pgn").unwrap();
+        let mut pgn_file = std::fs::File::open("tests/data/games.pgn").unwrap();
         let mut buf = String::new();
         pgn_file.read_to_string(&mut buf).unwrap();
         let mut games = Vec::new();
@@ -2087,7 +2200,6 @@ mod pgn_tests {
             let mut board = Board::initial();
 
             for (mw, mb) in gr.moves {
-                board.side_to_move = Side::White;
                 let white_moves = board.generate_all_moves();
                 let white_move = white_moves
                     .iter()
@@ -2119,7 +2231,6 @@ mod pgn_tests {
                 tracing::debug!("Making white move(pgn): {mw}");
                 board.make_move(*white_move);
 
-                board.side_to_move = Side::Black;
                 let black_moves = board.generate_all_moves();
                 let black_move = black_moves
                     .iter()

@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use chessanalyzer::board::{Board, Piece, Side, Square};
+use chessanalyzer::board::{Board, Piece, Square};
 use chessanalyzer::moves::Move;
 use chessanalyzer::stockfish::Stockfish;
 
@@ -13,7 +13,6 @@ pub fn perft(board: &Board, depth: u32) -> u64 {
     for mv in moves.iter() {
         let mut b = board.clone();
         b.make_move(*mv);
-        b.switch_side();
         nodes += perft(&b, depth - 1);
     }
     nodes
@@ -52,7 +51,6 @@ fn divide_map(board: &Board, depth: u32) -> HashMap<String, u64> {
         } else {
             let mut b = board.clone();
             b.make_move(*mv);
-            b.switch_side();
             perft(&b, depth - 1)
         };
         map.insert(to_uci(mv), n);
@@ -121,7 +119,6 @@ fn diagnose(fen: &str, mut depth: u32) -> String {
         let mut b = board.clone();
         b.make_move(m);
         board = b;
-        board.switch_side();
         path.push(mv.clone());
         depth -= 1;
     }

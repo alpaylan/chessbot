@@ -105,6 +105,36 @@ impl Move {
     }
 
     #[inline]
+    pub fn from_u32(value: u32) -> Option<Move> {
+        let from = Indice((value & 0x3F) as u8);
+        let to = Indice(((value >> 6) & 0x3F) as u8);
+        let piece_moved = ((value >> 12) & 0x0F) as u8;
+        let piece_captured = ((value >> 16) & 0x0F) as u8;
+        let promotion_piece = ((value >> 20) & 0x0F) as u8;
+
+        if from.0 > 63 || to.0 > 63 || from == to {
+            return None;
+        }
+
+        match piece_moved {
+            Piece::PAWN..=Piece::KING => {}
+            _ => return None,
+        };
+
+        match piece_captured {
+            Piece::PAWN..=Piece::KING | Piece::NONE => {}
+            _ => return None,
+        };
+
+        match promotion_piece {
+            Piece::KNIGHT..=Piece::QUEEN | Piece::NONE => {}
+            _ => return None,
+        };
+
+        Some(Move(value))
+    }
+
+    #[inline]
     pub fn moved(from: Indice, to: Indice, piece_moved: Piece) -> Move {
         Move::new(from, to, piece_moved, None, None)
     }

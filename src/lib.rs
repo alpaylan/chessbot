@@ -4,6 +4,8 @@ pub mod game;
 pub mod moves;
 pub mod perft;
 pub mod pgn;
+pub mod random;
 pub mod stockfish;
 pub mod tables;
 pub mod trace;
+pub mod zobrist;

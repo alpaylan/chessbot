@@ -371,7 +371,7 @@ mod tests {
 
     #[test]
     fn test_all_games() {
-        let mut pgn_file = std::fs::File::open("../games.pgn").unwrap();
+        let mut pgn_file = std::fs::File::open("tests/data/games.pgn").unwrap();
         let mut buf = String::new();
         pgn_file.read_to_string(&mut buf).unwrap();
         for line in buf.lines() {
