@@ -11,15 +11,15 @@ pub struct Game {
 
 impl Default for Game {
     fn default() -> Self {
-        Self::new()
+        Self::new(Board::initial())
     }
 }
 
 impl Game {
-    pub fn new() -> Self {
+    pub fn new(board: Board) -> Self {
         Self {
-            board: Board::initial(),
-            history: vec![],
+            history: vec![board.hash],
+            board,
         }
     }
 
@@ -68,10 +68,10 @@ mod tests {
     #[test]
 
     fn clocks_follow_fen_conventions() {
-        let mut g = Game::new();
+        let mut g = Game::default();
         g.make_move(Move::new(
-            Indice::from(Square::from("e2")),
-            Indice::from(Square::from("e4")),
+            Indice::from(Square::E2),
+            Indice::from(Square::E4),
             Piece::Pawn,
             None,
             None,
@@ -82,8 +82,8 @@ mod tests {
             "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1"
         );
         g.make_move(Move::new(
-            Indice::from(Square::from("c7")),
-            Indice::from(Square::from("c5")),
+            Indice::from(Square::C7),
+            Indice::from(Square::C5),
             Piece::Pawn,
             None,
             None,
@@ -94,8 +94,8 @@ mod tests {
             "rnbqkbnr/pp1ppppp/8/2p5/4P3/8/PPPP1PPP/RNBQKBNR w KQkq c6 0 2"
         );
         g.make_move(Move::new(
-            Indice::from(Square::from("g1")),
-            Indice::from(Square::from("f3")),
+            Indice::from(Square::G1),
+            Indice::from(Square::F3),
             Piece::Knight,
             None,
             None,

@@ -13,6 +13,7 @@ use crate::{
         Piece::Rook,
         Side::{Black, White},
     },
+    fen,
     moves::{Move, MoveArray},
     tables::TABLES,
     zobrist::ZOBRIST,
@@ -228,7 +229,7 @@ impl From<Vec<Square>> for BitBoard {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[repr(transparent)]
-pub struct Indice(pub u8);
+pub struct Indice(u8);
 
 impl Debug for Indice {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -237,22 +238,17 @@ impl Debug for Indice {
 }
 
 impl Indice {
-    // #[inline]
-    // pub fn shift_north(&self) -> Indice {
-    //     Indice(self.0 + 8)
-    // }
-    // #[inline]
-    // pub fn shift_south(&self) -> Indice {
-    //     Indice(self.0 - 8)
-    // }
-    // #[inline]
-    // pub fn shift_east(&self) -> Indice {
-    //     Indice(self.0 + 1)
-    // }
-    // #[inline]
-    // pub fn shift_west(&self) -> Indice {
-    //     Indice(self.0 - 1)
-    // }
+    #[inline]
+    pub fn new(idx: u8) -> Indice {
+        debug_assert!(idx < 64, "Indice must be in range 0..64");
+        Indice(idx)
+    }
+
+    #[inline]
+    pub fn idx(self) -> u8 {
+        self.0
+    }
+
     #[inline]
     pub fn shift_forward(&self, side: Side) -> Indice {
         match side {
@@ -278,6 +274,7 @@ impl Indice {
 }
 
 impl From<Indice> for BitBoard {
+    #[inline]
     fn from(idx: Indice) -> Self {
         BitBoard(1 << idx.0)
     }
@@ -459,7 +456,10 @@ impl Debug for Board {
         for rank in (0..8).rev() {
             write!(f, "    {} ", rank + 1)?;
             for file in 0..8 {
-                let sq = Square::new(File::from(file as u8), Rank::from(rank as u8));
+                let sq = Square::new(
+                    File::new(file as u8).unwrap(),
+                    Rank::new(rank as u8).unwrap(),
+                );
                 let piece = self.maybe_piece_at(sq.into());
                 let c = match piece {
                     Some((Piece::Pawn, Side::White)) => 'P',
@@ -502,13 +502,10 @@ impl Board {
         }
     }
 
-    pub fn from_fen(fen: &str) -> Board {
-        let mut board = match crate::fen::parse_fen(fen) {
-            Ok(board) => board,
-            Err(e) => panic!("Invalid FEN: {}: {}", fen, e),
-        };
+    pub fn from_fen(fen: &str) -> Result<Board, Box<dyn std::error::Error>> {
+        let mut board = fen::parse_fen(fen)?;
         board.hash = ZOBRIST.hash_from_scratch(&board);
-        board
+        Ok(board)
     }
 
     #[inline]
@@ -561,40 +558,40 @@ impl Board {
     pub fn initial() -> Board {
         let mut board = Board::empty();
         board.white_mut()[Piece::Pawn] = BitBoard::from(vec![
-            "a2".into(),
-            "b2".into(),
-            "c2".into(),
-            "d2".into(),
-            "e2".into(),
-            "f2".into(),
-            "g2".into(),
-            "h2".into(),
+            Square::A2,
+            Square::B2,
+            Square::C2,
+            Square::D2,
+            Square::E2,
+            Square::F2,
+            Square::G2,
+            Square::H2,
         ]);
         board.black_mut()[Piece::Pawn] = BitBoard::from(vec![
-            "a7".into(),
-            "b7".into(),
-            "c7".into(),
-            "d7".into(),
-            "e7".into(),
-            "f7".into(),
-            "g7".into(),
-            "h7".into(),
+            Square::A7,
+            Square::B7,
+            Square::C7,
+            Square::D7,
+            Square::E7,
+            Square::F7,
+            Square::G7,
+            Square::H7,
         ]);
 
-        board.white_mut()[Piece::Knight] = BitBoard::from(vec!["b1".into(), "g1".into()]);
-        board.black_mut()[Piece::Knight] = BitBoard::from(vec!["b8".into(), "g8".into()]);
+        board.white_mut()[Piece::Knight] = BitBoard::from(vec![Square::B1, Square::G1]);
+        board.black_mut()[Piece::Knight] = BitBoard::from(vec![Square::B8, Square::G8]);
 
-        board.white_mut()[Piece::Bishop] = BitBoard::from(vec!["c1".into(), "f1".into()]);
-        board.black_mut()[Piece::Bishop] = BitBoard::from(vec!["c8".into(), "f8".into()]);
+        board.white_mut()[Piece::Bishop] = BitBoard::from(vec![Square::C1, Square::F1]);
+        board.black_mut()[Piece::Bishop] = BitBoard::from(vec![Square::C8, Square::F8]);
 
-        board.white_mut()[Piece::Rook] = BitBoard::from(vec!["a1".into(), "h1".into()]);
-        board.black_mut()[Piece::Rook] = BitBoard::from(vec!["a8".into(), "h8".into()]);
+        board.white_mut()[Piece::Rook] = BitBoard::from(vec![Square::A1, Square::H1]);
+        board.black_mut()[Piece::Rook] = BitBoard::from(vec![Square::A8, Square::H8]);
 
-        board.white_mut()[Piece::Queen] = BitBoard::from(vec!["d1".into()]);
-        board.black_mut()[Piece::Queen] = BitBoard::from(vec!["d8".into()]);
+        board.white_mut()[Piece::Queen] = BitBoard::from(vec![Square::D1]);
+        board.black_mut()[Piece::Queen] = BitBoard::from(vec![Square::D8]);
 
-        board.white_mut()[Piece::King] = BitBoard::from(vec!["e1".into()]);
-        board.black_mut()[Piece::King] = BitBoard::from(vec!["e8".into()]);
+        board.white_mut()[Piece::King] = BitBoard::from(vec![Square::E1]);
+        board.black_mut()[Piece::King] = BitBoard::from(vec![Square::E8]);
 
         board.short_castle_available[White as usize] = true;
         board.long_castle_available[White as usize] = true;
@@ -1149,7 +1146,7 @@ impl Board {
         let own_back = side.opponent().promotion_rank(); // our own back rank
         let opp_back = side.promotion_rank(); // opponent's back rank
 
-        let state_hash = ZOBRIST.state_hash(&self);
+        let state_hash = ZOBRIST.state_hash(self);
 
         // If the rook isn't at the corner, we can no longer castle on that side.
         self.short_castle_available[side as usize] &=
@@ -1238,7 +1235,7 @@ impl Board {
 
         self.switch_side();
 
-        self.hash ^= state_hash ^ ZOBRIST.state_hash(&self);
+        self.hash ^= state_hash ^ ZOBRIST.state_hash(self);
 
         debug_assert_eq!(
             self.hash,
@@ -1372,8 +1369,9 @@ impl Board {
 }
 
 #[derive(Clone, Copy, PartialEq)]
+#[repr(u8)]
 pub enum File {
-    A,
+    A = 0,
     B,
     C,
     D,
@@ -1381,6 +1379,28 @@ pub enum File {
     F,
     G,
     H,
+}
+
+impl File {
+    pub const ALL: [File; 8] = [
+        File::A,
+        File::B,
+        File::C,
+        File::D,
+        File::E,
+        File::F,
+        File::G,
+        File::H,
+    ];
+
+    #[inline]
+    pub fn new(file: u8) -> Option<File> {
+        if file < 8 {
+            Some(unsafe { std::mem::transmute::<u8, File>(file) })
+        } else {
+            None
+        }
+    }
 }
 
 impl Display for File {
@@ -1398,25 +1418,25 @@ impl Display for File {
     }
 }
 
-impl From<u8> for File {
-    fn from(value: u8) -> File {
-        match value {
-            0 => File::A,
-            1 => File::B,
-            2 => File::C,
-            3 => File::D,
-            4 => File::E,
-            5 => File::F,
-            6 => File::G,
-            7 => File::H,
-            _ => panic!("Invalid file index"),
+impl From<File> for char {
+    fn from(file: File) -> char {
+        match file {
+            File::A => 'a',
+            File::B => 'b',
+            File::C => 'c',
+            File::D => 'd',
+            File::E => 'e',
+            File::F => 'f',
+            File::G => 'g',
+            File::H => 'h',
         }
     }
 }
 
 #[derive(Clone, Copy, PartialEq)]
+#[repr(u8)]
 pub enum Rank {
-    R1,
+    R1 = 0,
     R2,
     R3,
     R4,
@@ -1426,127 +1446,198 @@ pub enum Rank {
     R8,
 }
 
+impl Rank {
+    pub const ALL: [Rank; 8] = [
+        Rank::R1,
+        Rank::R2,
+        Rank::R3,
+        Rank::R4,
+        Rank::R5,
+        Rank::R6,
+        Rank::R7,
+        Rank::R8,
+    ];
+
+    #[inline]
+    pub fn new(rank: u8) -> Option<Rank> {
+        if rank < 8 {
+            Some(unsafe { std::mem::transmute::<u8, Rank>(rank) })
+        } else {
+            None
+        }
+    }
+}
+
 impl Display for Rank {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Rank::R1 => write!(f, "1"),
-            Rank::R2 => write!(f, "2"),
-            Rank::R3 => write!(f, "3"),
-            Rank::R4 => write!(f, "4"),
-            Rank::R5 => write!(f, "5"),
-            Rank::R6 => write!(f, "6"),
-            Rank::R7 => write!(f, "7"),
-            Rank::R8 => write!(f, "8"),
-        }
+        write!(f, "{}", (*self as u8 + b'1') as char)
     }
 }
 
-impl From<u8> for Rank {
-    fn from(value: u8) -> Rank {
-        match value {
-            0 => Rank::R1,
-            1 => Rank::R2,
-            2 => Rank::R3,
-            3 => Rank::R4,
-            4 => Rank::R5,
-            5 => Rank::R6,
-            6 => Rank::R7,
-            7 => Rank::R8,
-            _ => panic!("Invalid rank index"),
-        }
+impl From<Rank> for char {
+    fn from(rank: Rank) -> char {
+        (rank as u8 + b'1') as char
     }
 }
 
-#[derive(Clone, Copy)]
-pub struct Square {
-    pub file: File,
-    pub rank: Rank,
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[repr(u8)]
+pub enum Square {
+    A1 = 0,
+    B1,
+    C1,
+    D1,
+    E1,
+    F1,
+    G1,
+    H1,
+    A2,
+    B2,
+    C2,
+    D2,
+    E2,
+    F2,
+    G2,
+    H2,
+    A3,
+    B3,
+    C3,
+    D3,
+    E3,
+    F3,
+    G3,
+    H3,
+    A4,
+    B4,
+    C4,
+    D4,
+    E4,
+    F4,
+    G4,
+    H4,
+    A5,
+    B5,
+    C5,
+    D5,
+    E5,
+    F5,
+    G5,
+    H5,
+    A6,
+    B6,
+    C6,
+    D6,
+    E6,
+    F6,
+    G6,
+    H6,
+    A7,
+    B7,
+    C7,
+    D7,
+    E7,
+    F7,
+    G7,
+    H7,
+    A8,
+    B8,
+    C8,
+    D8,
+    E8,
+    F8,
+    G8,
+    H8,
+}
+
+impl Square {
+    pub const ALL: [Square; 64] = {
+        use Square::*;
+        [
+            A1, B1, C1, D1, E1, F1, G1, H1, A2, B2, C2, D2, E2, F2, G2, H2, A3, B3, C3, D3, E3, F3,
+            G3, H3, A4, B4, C4, D4, E4, F4, G4, H4, A5, B5, C5, D5, E5, F5, G5, H5, A6, B6, C6, D6,
+            E6, F6, G6, H6, A7, B7, C7, D7, E7, F7, G7, H7, A8, B8, C8, D8, E8, F8, G8, H8,
+        ]
+    };
+
+    #[inline]
+    pub const fn from_index(n: u8) -> Option<Square> {
+        if n < 64 {
+            Some(Self::ALL[n as usize])
+        } else {
+            None
+        }
+    }
+
+    #[inline]
+    pub const fn file(self) -> File {
+        File::ALL[(self as u8 % 8) as usize]
+    }
+
+    #[inline]
+    pub const fn rank(self) -> Rank {
+        Rank::ALL[(self as u8 / 8) as usize]
+    }
 }
 
 impl Display for Square {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}{}", self.file, self.rank)
+        write!(f, "{}{}", self.file(), self.rank())
     }
 }
 
 impl From<Indice> for Square {
     fn from(idx: Indice) -> Square {
-        let v_rank: File = (idx.0 % 8).into();
-        let h_rank: Rank = (idx.0 / 8).into();
-        Square {
-            file: v_rank,
-            rank: h_rank,
-        }
+        Square::from_index(idx.0).unwrap()
     }
 }
 
 impl From<Square> for Indice {
     fn from(square: Square) -> Indice {
-        let v_index = match square.file {
-            File::A => 0,
-            File::B => 1,
-            File::C => 2,
-            File::D => 3,
-            File::E => 4,
-            File::F => 5,
-            File::G => 6,
-            File::H => 7,
-        };
-        let h_index = match square.rank {
-            Rank::R1 => 0,
-            Rank::R2 => 1,
-            Rank::R3 => 2,
-            Rank::R4 => 3,
-            Rank::R5 => 4,
-            Rank::R6 => 5,
-            Rank::R7 => 6,
-            Rank::R8 => 7,
-        };
-        Indice(h_index * 8 + v_index)
+        Indice(square as u8)
     }
 }
 
 impl Square {
+    #[inline]
     pub fn new(file: File, rank: Rank) -> Square {
-        Square { file, rank }
+        let file_idx = file as u8;
+        let rank_idx = rank as u8;
+        let square_index = rank_idx * 8 + file_idx;
+        Self::ALL[square_index as usize]
     }
 
+    // TODO: Check efficiency
     pub fn shift_north(&self) -> Square {
-        Square {
-            file: self.file,
-            rank: match self.rank {
-                Rank::R1 => Rank::R2,
-                Rank::R2 => Rank::R3,
-                Rank::R3 => Rank::R4,
-                Rank::R4 => Rank::R5,
-                Rank::R5 => Rank::R6,
-                Rank::R6 => Rank::R7,
-                Rank::R7 => Rank::R8,
+        Square::new(
+            self.file(),
+            match self.rank() {
+                Rank::R1 | Rank::R2 | Rank::R3 | Rank::R4 | Rank::R5 | Rank::R6 | Rank::R7 => unsafe {
+                    std::mem::transmute::<u8, Rank>(self.rank() as u8 + 1)
+                },
                 Rank::R8 => panic!("Cannot shift north from rank 8"),
             },
-        }
+        )
     }
+    // TODO: Check efficiency
     pub fn shift_south(&self) -> Square {
-        Square {
-            file: self.file,
-            rank: match self.rank {
+        Square::new(
+            self.file(),
+            match self.rank() {
                 Rank::R1 => panic!("Cannot shift south from rank 1"),
-                Rank::R2 => Rank::R1,
-                Rank::R3 => Rank::R2,
-                Rank::R4 => Rank::R3,
-                Rank::R5 => Rank::R4,
-                Rank::R6 => Rank::R5,
-                Rank::R7 => Rank::R6,
-                Rank::R8 => Rank::R7,
+                Rank::R2 | Rank::R3 | Rank::R4 | Rank::R5 | Rank::R6 | Rank::R7 | Rank::R8 => unsafe {
+                    std::mem::transmute::<u8, Rank>(self.rank() as u8 - 1)
+                },
             },
-        }
+        )
     }
 }
 
-impl From<&str> for Square {
-    fn from(s: &str) -> Square {
+impl TryFrom<&str> for Square {
+    type Error = ();
+    fn try_from(s: &str) -> Result<Square, ()> {
         let bytes = s.as_bytes();
-        let v_rank = match bytes[0] as char {
+        // todo: remove explicit match
+        let file = match bytes[0] as char {
             'a' | 'A' => File::A,
             'b' | 'B' => File::B,
             'c' | 'C' => File::C,
@@ -1555,9 +1646,9 @@ impl From<&str> for Square {
             'f' | 'F' => File::F,
             'g' | 'G' => File::G,
             'h' | 'H' => File::H,
-            _ => panic!("Invalid file"),
+            _ => return Err(()),
         };
-        let h_rank = match bytes[1] as char {
+        let rank = match bytes[1] as char {
             '1' => Rank::R1,
             '2' => Rank::R2,
             '3' => Rank::R3,
@@ -1566,12 +1657,9 @@ impl From<&str> for Square {
             '6' => Rank::R6,
             '7' => Rank::R7,
             '8' => Rank::R8,
-            _ => panic!("Invalid rank"),
+            _ => return Err(()),
         };
-        Square {
-            file: v_rank,
-            rank: h_rank,
-        }
+        Ok(Square::new(file, rank))
     }
 }
 
@@ -1637,39 +1725,49 @@ mod tests {
 ";
         assert_eq!(format!("{}", board), expected);
     }
+
+    #[test]
+    fn square_indice_roundtrip() {
+        for i in 0..64u8 {
+            let idx = Indice(i);
+            assert_eq!(Indice::from(Square::from(idx)), idx);
+        }
+        assert_eq!(Indice::from(Square::B1), Indice(1)); // pins the convention itself
+    }
 }
 
 #[cfg(test)]
 mod move_tests {
     use super::*;
+    use crate::board::Square::*;
     use crate::{board::Piece::Pawn, tables::TABLES};
 
     #[test]
     fn test_wpawn_push_targets() {
         let mut board = Board::empty();
-        board.white_mut()[Pawn] = vec!["e2".into()].into();
+        board.white_mut()[Pawn] = vec![E2].into();
         let empty = board.empty_squares();
         let targets = board.pawn_single_push_targets(empty, Side::White)
             | board.pawn_double_push_targets(empty, Side::White);
-        let expected_targets: BitBoard = vec!["e3".into(), "e4".into()].into();
+        let expected_targets: BitBoard = vec![E3, E4].into();
         assert_eq!(targets.0, expected_targets.0);
     }
     #[test]
     fn test_bpawn_push_targets() {
         let mut board = Board::empty();
-        board.black_mut()[Pawn] = vec!["d7".into()].into();
+        board.black_mut()[Pawn] = vec![D7].into();
         let empty = board.empty_squares();
         let targets = board.pawn_single_push_targets(empty, Side::Black)
             | board.pawn_double_push_targets(empty, Side::Black);
-        let expected_targets: BitBoard = vec!["d6".into(), "d5".into()].into();
+        let expected_targets: BitBoard = vec![D6, D5].into();
         assert_eq!(targets.0, expected_targets.0);
     }
     #[test]
     fn test_wpawn_push_blocked() {
         let mut board = Board::empty();
 
-        board.white_mut()[Pawn] = vec!["e2".into()].into();
-        board.black_mut()[Pawn] = vec!["e3".into()].into();
+        board.white_mut()[Pawn] = vec![Square::E2].into();
+        board.black_mut()[Pawn] = vec![Square::E3].into();
 
         let empty = board.empty_squares();
         let targets = board.pawn_single_push_targets(empty, Side::White)
@@ -1681,35 +1779,35 @@ mod move_tests {
     fn test_many_wbpawn_push_targets() {
         let mut board = Board::empty();
 
-        board.white_mut()[Pawn] = vec!["a2".into(), "b2".into(), "c2".into(), "d2".into()].into();
-        board.black_mut()[Pawn] = vec!["c7".into(), "d7".into(), "e7".into(), "f7".into()].into();
+        board.white_mut()[Pawn] = vec![Square::A2, Square::B2, Square::C2, Square::D2].into();
+        board.black_mut()[Pawn] = vec![Square::C7, Square::D7, Square::E7, Square::F7].into();
 
         let empty = board.empty_squares();
         let targets = board.pawn_single_push_targets(empty, Side::White)
             | board.pawn_double_push_targets(empty, Side::White);
         let expected_targets: BitBoard = vec![
-            "a3".into(),
-            "a4".into(),
-            "b3".into(),
-            "b4".into(),
-            "c3".into(),
-            "c4".into(),
-            "d3".into(),
-            "d4".into(),
+            Square::A3,
+            Square::A4,
+            Square::B3,
+            Square::B4,
+            Square::C3,
+            Square::C4,
+            Square::D3,
+            Square::D4,
         ]
         .into();
         assert_eq!(targets.0, expected_targets.0);
         let targets = board.pawn_single_push_targets(empty, Side::Black)
             | board.pawn_double_push_targets(empty, Side::Black);
         let expected_targets: BitBoard = vec![
-            "c6".into(),
-            "c5".into(),
-            "d6".into(),
-            "d5".into(),
-            "e6".into(),
-            "e5".into(),
-            "f6".into(),
-            "f5".into(),
+            Square::C6,
+            Square::C5,
+            Square::D6,
+            Square::D5,
+            Square::E6,
+            Square::E5,
+            Square::F6,
+            Square::F5,
         ]
         .into();
         assert_eq!(targets.0, expected_targets.0);
@@ -1718,34 +1816,34 @@ mod move_tests {
     #[test]
     fn test_wpawn_attack_targets() {
         let mut board = Board::empty();
-        board.white_mut()[Pawn] = vec!["d4".into()].into();
+        board.white_mut()[Pawn] = vec![Square::D4].into();
         let targets = board.pawn_attack_targets(Side::White);
-        let expected_targets: BitBoard = vec!["c5".into(), "e5".into()].into();
+        let expected_targets: BitBoard = vec![Square::C5, Square::E5].into();
         assert_eq!(targets.0, expected_targets.0);
     }
 
     #[test]
     fn test_bpawn_attack_targets() {
         let mut board = Board::empty();
-        board.black_mut()[Pawn] = vec!["e5".into()].into();
+        board.black_mut()[Pawn] = vec![Square::E5].into();
         let targets = board.pawn_attack_targets(Side::Black);
-        let expected_targets: BitBoard = vec!["d4".into(), "f4".into()].into();
+        let expected_targets: BitBoard = vec![Square::D4, Square::F4].into();
         assert_eq!(targets.0, expected_targets.0);
     }
 
     #[test]
     fn test_knight_attacks() {
-        let knights: BitBoard = vec!["d4".into()].into();
+        let knights: BitBoard = vec![Square::D4].into();
         let targets = Board::knight_targets(knights);
         let expected_targets: BitBoard = vec![
-            "c6".into(),
-            "e6".into(),
-            "b5".into(),
-            "f5".into(),
-            "b3".into(),
-            "f3".into(),
-            "c2".into(),
-            "e2".into(),
+            Square::C6,
+            Square::E6,
+            Square::B5,
+            Square::F5,
+            Square::B3,
+            Square::F3,
+            Square::C2,
+            Square::E2,
         ]
         .into();
         assert_eq!(targets.0, expected_targets.0);
@@ -1753,53 +1851,53 @@ mod move_tests {
 
     #[test]
     fn test_knight_attacks_edge() {
-        let knights: BitBoard = vec!["a1".into()].into();
+        let knights: BitBoard = vec![Square::A1].into();
         let targets = Board::knight_targets(knights);
-        let expected_targets: BitBoard = vec!["b3".into(), "c2".into()].into();
+        let expected_targets: BitBoard = vec![Square::B3, Square::C2].into();
         assert_eq!(targets.0, expected_targets.0);
     }
     #[test]
     fn test_knight_attacks_corner() {
-        let knights: BitBoard = vec!["h8".into()].into();
+        let knights: BitBoard = vec![Square::H8].into();
         let targets = Board::knight_targets(knights);
-        let expected_targets: BitBoard = vec!["g6".into(), "f7".into()].into();
+        let expected_targets: BitBoard = vec![Square::G6, Square::F7].into();
         assert_eq!(targets.0, expected_targets.0);
     }
 
     #[test]
     fn test_knight_attacks_multiple() {
-        let knights: BitBoard = vec!["b1".into(), "g1".into()].into();
+        let knights: BitBoard = vec![Square::B1, Square::G1].into();
         let targets = Board::knight_targets(knights);
         let expected_targets: BitBoard = vec![
-            "a3".into(),
-            "c3".into(),
-            "d2".into(),
-            "e2".into(),
-            "f3".into(),
-            "h3".into(),
+            Square::A3,
+            Square::C3,
+            Square::D2,
+            Square::E2,
+            Square::F3,
+            Square::H3,
         ]
         .into();
         assert_eq!(targets, expected_targets);
     }
     #[test]
     fn test_overlapping_knight_attacks() {
-        let knights: BitBoard = vec!["c4".into(), "e4".into()].into();
+        let knights: BitBoard = vec![Square::C4, Square::E4].into();
         let targets = Board::knight_targets(knights);
         let expected_targets: BitBoard = vec![
-            "b6".into(),
-            "d6".into(),
-            "f6".into(),
-            "g5".into(),
-            "g3".into(),
-            "a5".into(),
-            "a3".into(),
-            "c5".into(),
-            "c3".into(),
-            "e5".into(),
-            "e3".into(),
-            "f2".into(),
-            "d2".into(),
-            "b2".into(),
+            Square::B6,
+            Square::D6,
+            Square::F6,
+            Square::G5,
+            Square::G3,
+            Square::A5,
+            Square::A3,
+            Square::C5,
+            Square::C3,
+            Square::E5,
+            Square::E3,
+            Square::F2,
+            Square::D2,
+            Square::B2,
         ]
         .into();
         assert_eq!(targets, expected_targets);
@@ -1808,138 +1906,138 @@ mod move_tests {
     #[test]
     fn test_ray_north() {
         let board = Board::empty();
-        let square: Square = "d4".into();
+        let square: Square = Square::D4;
         let targets = board.positive_rays(Direction::North, square.into(), BitBoard::EMPTY);
         let expected_targets: BitBoard =
-            vec!["d5".into(), "d6".into(), "d7".into(), "d8".into()].into();
+            vec![Square::D5, Square::D6, Square::D7, Square::D8].into();
         assert_eq!(targets, expected_targets);
     }
     #[test]
     fn test_ray_south() {
         let board = Board::empty();
-        let square: Square = "d4".into();
+        let square: Square = Square::D4;
         let targets = board.negative_rays(Direction::South, square.into(), BitBoard::EMPTY);
-        let expected_targets: BitBoard = vec!["d3".into(), "d2".into(), "d1".into()].into();
+        let expected_targets: BitBoard = vec![Square::D3, Square::D2, Square::D1].into();
         assert_eq!(targets, expected_targets);
     }
 
     #[test]
     fn test_ray_east() {
         let board = Board::empty();
-        let square: Square = "d4".into();
+        let square: Square = Square::D4;
         let targets = board.positive_rays(Direction::East, square.into(), BitBoard::EMPTY);
         let expected_targets: BitBoard =
-            vec!["e4".into(), "f4".into(), "g4".into(), "h4".into()].into();
+            vec![Square::E4, Square::F4, Square::G4, Square::H4].into();
         assert_eq!(targets, expected_targets);
     }
 
     #[test]
     fn test_ray_west() {
         let board = Board::empty();
-        let square: Square = "d4".into();
+        let square: Square = Square::D4;
         let targets = board.negative_rays(Direction::West, square.into(), BitBoard::EMPTY);
-        let expected_targets: BitBoard = vec!["c4".into(), "b4".into(), "a4".into()].into();
+        let expected_targets: BitBoard = vec![Square::C4, Square::B4, Square::A4].into();
         assert_eq!(targets, expected_targets);
     }
 
     #[test]
     fn test_ray_northeast() {
         let board = Board::empty();
-        let square: Square = "d4".into();
+        let square: Square = Square::D4;
         let targets = board.positive_rays(Direction::Northeast, square.into(), BitBoard::EMPTY);
         let expected_targets: BitBoard =
-            vec!["e5".into(), "f6".into(), "g7".into(), "h8".into()].into();
+            vec![Square::E5, Square::F6, Square::G7, Square::H8].into();
         assert_eq!(targets, expected_targets);
     }
 
     #[test]
     fn test_ray_northwest() {
         let board = Board::empty();
-        let square: Square = "d4".into();
+        let square: Square = Square::D4;
         let targets = board.positive_rays(Direction::Northwest, square.into(), BitBoard::EMPTY);
-        let expected_targets: BitBoard = vec!["c5".into(), "b6".into(), "a7".into()].into();
+        let expected_targets: BitBoard = vec![Square::C5, Square::B6, Square::A7].into();
         assert_eq!(targets, expected_targets);
     }
 
     #[test]
     fn test_ray_southeast() {
         let board = Board::empty();
-        let square: Square = "d4".into();
+        let square: Square = Square::D4;
         let targets = board.negative_rays(Direction::Southeast, square.into(), BitBoard::EMPTY);
-        let expected_targets: BitBoard = vec!["e3".into(), "f2".into(), "g1".into()].into();
+        let expected_targets: BitBoard = vec![Square::E3, Square::F2, Square::G1].into();
         assert_eq!(targets, expected_targets);
     }
 
     #[test]
     fn test_ray_southwest() {
         let board = Board::empty();
-        let square: Square = "d4".into();
+        let square: Square = Square::D4;
         let targets = board.negative_rays(Direction::Southwest, square.into(), BitBoard::EMPTY);
-        let expected_targets: BitBoard = vec!["c3".into(), "b2".into(), "a1".into()].into();
+        let expected_targets: BitBoard = vec![Square::C3, Square::B2, Square::A1].into();
         assert_eq!(targets, expected_targets);
     }
 
     #[test]
     fn test_ray_blocked() {
         let mut board = Board::empty();
-        board.white_mut()[Pawn] = vec!["d6".into()].into();
-        let square: Square = "d4".into();
+        board.white_mut()[Pawn] = vec![Square::D6].into();
+        let square: Square = Square::D4;
         let occ = !board.empty_squares();
         let targets = board.positive_rays(Direction::North, square.into(), occ);
-        let expected_targets: BitBoard = vec!["d5".into(), "d6".into()].into();
+        let expected_targets: BitBoard = vec![Square::D5, Square::D6].into();
         assert_eq!(targets, expected_targets);
     }
 
     #[test]
     fn test_ray_blocked_multiple() {
         let mut board = Board::empty();
-        board.white_mut()[Pawn] = vec!["d6".into(), "f4".into()].into();
-        let square: Square = "d4".into();
+        board.white_mut()[Pawn] = vec![Square::D6, Square::F4].into();
+        let square: Square = Square::D4;
         let occ = !board.empty_squares();
         let targets_north = board.positive_rays(Direction::North, square.into(), occ);
-        let expected_targets_north: BitBoard = vec!["d5".into(), "d6".into()].into();
+        let expected_targets_north: BitBoard = vec![Square::D5, Square::D6].into();
         assert_eq!(targets_north, expected_targets_north);
         let targets_east = board.positive_rays(Direction::East, square.into(), occ);
-        let expected_targets_east: BitBoard = vec!["e4".into(), "f4".into()].into();
+        let expected_targets_east: BitBoard = vec![Square::E4, Square::F4].into();
         assert_eq!(targets_east, expected_targets_east);
     }
 
     #[test]
     fn test_ray_west_blocked() {
         let mut board = Board::empty();
-        board.white_mut()[Pawn] = vec!["b4".into()].into(); // blocker to the West
-        let src: Square = "d4".into();
+        board.white_mut()[Pawn] = vec![Square::B4].into(); // blocker to the West
+        let src: Square = Square::D4;
         let occ = !board.empty_squares();
         let targets = board.negative_rays(Direction::West, src.into(), occ);
-        let expected: BitBoard = vec!["c4".into(), "b4".into()].into();
+        let expected: BitBoard = vec![Square::C4, Square::B4].into();
         assert_eq!(targets, expected);
     }
 
     #[test]
     fn test_ray_south_blocked() {
         let mut board = Board::empty();
-        board.white_mut()[Pawn] = vec!["d2".into()].into(); // blocker to the South
-        let src: Square = "d4".into();
+        board.white_mut()[Pawn] = vec![Square::D2].into(); // blocker to the South
+        let src: Square = Square::D4;
         let occ = !board.empty_squares();
         let targets = board.negative_rays(Direction::South, src.into(), occ);
-        let expected: BitBoard = vec!["d3".into(), "d2".into()].into();
+        let expected: BitBoard = vec![Square::D3, Square::D2].into();
         assert_eq!(targets, expected);
     }
 
     #[test]
     fn test_king_moves() {
         let mut board = Board::empty();
-        board.white_mut()[Piece::King] = vec!["d4".into()].into();
+        board.white_mut()[Piece::King] = vec![Square::D4].into();
         let targets: BitBoard = TABLES.king[usize::from(board.white().king().sole())];
         let expected_targets: BitBoard = vec![
-            "c4".into(),
-            "e4".into(),
-            "d5".into(),
-            "d3".into(),
-            "c5".into(),
-            "e5".into(),
-            "c3".into(),
-            "e3".into(),
+            Square::C4,
+            Square::E4,
+            Square::D5,
+            Square::D3,
+            Square::C5,
+            Square::E5,
+            Square::C3,
+            Square::E3,
         ]
         .into();
         assert_eq!(targets, expected_targets);
@@ -1948,43 +2046,43 @@ mod move_tests {
     #[test]
     fn test_king_moves_edge() {
         let mut board = Board::empty();
-        board.white_mut()[Piece::King] = vec!["a1".into()].into();
+        board.white_mut()[Piece::King] = vec![Square::A1].into();
         let targets: BitBoard = TABLES.king[usize::from(board.white().king().sole())];
-        let expected_targets: BitBoard = vec!["a2".into(), "b1".into(), "b2".into()].into();
+        let expected_targets: BitBoard = vec![Square::A2, Square::B1, Square::B2].into();
         assert_eq!(targets, expected_targets);
     }
 
     #[test]
     fn test_king_moves_corner() {
         let mut board = Board::empty();
-        board.white_mut()[Piece::King] = vec!["h8".into()].into();
+        board.white_mut()[Piece::King] = vec![Square::H8].into();
         let targets: BitBoard = TABLES.king[usize::from(board.white().king().sole())];
-        let expected_targets: BitBoard = vec!["h7".into(), "g8".into(), "g7".into()].into();
+        let expected_targets: BitBoard = vec![Square::H7, Square::G8, Square::G7].into();
         assert_eq!(targets, expected_targets);
     }
 
     #[test]
     fn test_rook_moves() {
         let mut board = Board::empty();
-        board.white_mut()[Piece::Rook] = vec!["d4".into()].into();
-        let d4: Square = "d4".into();
+        board.white_mut()[Piece::Rook] = vec![Square::D4].into();
+        let d4: Square = Square::D4;
         let occ = !board.empty_squares();
         let targets = board.rook_moves(d4.into(), occ);
         let expected_targets: BitBoard = vec![
-            "d5".into(),
-            "d6".into(),
-            "d7".into(),
-            "d8".into(),
-            "d3".into(),
-            "d2".into(),
-            "d1".into(),
-            "e4".into(),
-            "f4".into(),
-            "g4".into(),
-            "h4".into(),
-            "c4".into(),
-            "b4".into(),
-            "a4".into(),
+            Square::D5,
+            Square::D6,
+            Square::D7,
+            Square::D8,
+            Square::D3,
+            Square::D2,
+            Square::D1,
+            Square::E4,
+            Square::F4,
+            Square::G4,
+            Square::H4,
+            Square::C4,
+            Square::B4,
+            Square::A4,
         ]
         .into();
         assert_eq!(targets, expected_targets);
@@ -1992,22 +2090,22 @@ mod move_tests {
     #[test]
     fn test_rook_move_blocked() {
         let mut board = Board::empty();
-        board.white_mut()[Piece::Rook] = vec!["d4".into()].into();
-        board.black_mut()[Pawn] = vec!["d6".into(), "f4".into()].into();
-        let d4: Square = "d4".into();
+        board.white_mut()[Piece::Rook] = vec![Square::D4].into();
+        board.black_mut()[Pawn] = vec![Square::D6, Square::F4].into();
+        let d4: Square = Square::D4;
         let occ = !board.empty_squares();
         let targets = board.rook_moves(d4.into(), occ);
         let expected_targets: BitBoard = vec![
-            "d5".into(),
-            "d6".into(),
-            "d3".into(),
-            "d2".into(),
-            "d1".into(),
-            "e4".into(),
-            "f4".into(),
-            "c4".into(),
-            "b4".into(),
-            "a4".into(),
+            Square::D5,
+            Square::D6,
+            Square::D3,
+            Square::D2,
+            Square::D1,
+            Square::E4,
+            Square::F4,
+            Square::C4,
+            Square::B4,
+            Square::A4,
         ]
         .into();
         assert_eq!(targets, expected_targets);
@@ -2016,24 +2114,24 @@ mod move_tests {
     #[test]
     fn test_bishop_moves() {
         let mut board = Board::empty();
-        board.white_mut()[Piece::Bishop] = vec!["d4".into()].into();
-        let d4: Square = "d4".into();
+        board.white_mut()[Piece::Bishop] = vec![Square::D4].into();
+        let d4: Square = Square::D4;
         let occ = !board.empty_squares();
         let targets = board.bishop_moves(d4.into(), occ);
         let expected_targets: BitBoard = vec![
-            "e5".into(),
-            "f6".into(),
-            "g7".into(),
-            "h8".into(),
-            "c5".into(),
-            "b6".into(),
-            "a7".into(),
-            "e3".into(),
-            "f2".into(),
-            "g1".into(),
-            "c3".into(),
-            "b2".into(),
-            "a1".into(),
+            Square::E5,
+            Square::F6,
+            Square::G7,
+            Square::H8,
+            Square::C5,
+            Square::B6,
+            Square::A7,
+            Square::E3,
+            Square::F2,
+            Square::G1,
+            Square::C3,
+            Square::B2,
+            Square::A1,
         ]
         .into();
         assert_eq!(targets, expected_targets);
@@ -2042,22 +2140,22 @@ mod move_tests {
     #[test]
     fn test_bishop_move_blocked() {
         let mut board = Board::empty();
-        board.white_mut()[Piece::Bishop] = vec!["d4".into()].into();
-        board.black_mut()[Pawn] = vec!["f6".into(), "b6".into()].into();
-        let d4: Square = "d4".into();
+        board.white_mut()[Piece::Bishop] = vec![Square::D4].into();
+        board.black_mut()[Pawn] = vec![Square::F6, Square::B6].into();
+        let d4: Square = Square::D4;
         let occ = !board.empty_squares();
         let targets = board.bishop_moves(d4.into(), occ);
         let expected_targets: BitBoard = vec![
-            "e5".into(),
-            "f6".into(),
-            "c5".into(),
-            "b6".into(),
-            "e3".into(),
-            "f2".into(),
-            "g1".into(),
-            "c3".into(),
-            "b2".into(),
-            "a1".into(),
+            Square::E5,
+            Square::F6,
+            Square::C5,
+            Square::B6,
+            Square::E3,
+            Square::F2,
+            Square::G1,
+            Square::C3,
+            Square::B2,
+            Square::A1,
         ]
         .into();
         assert_eq!(targets, expected_targets);
@@ -2066,40 +2164,40 @@ mod move_tests {
     #[test]
     fn test_queen_moves() {
         let mut board = Board::empty();
-        board.white_mut()[Piece::Queen] = vec!["d4".into()].into();
-        let d4: Square = "d4".into();
+        board.white_mut()[Piece::Queen] = vec![Square::D4].into();
+        let d4: Square = Square::D4;
         let occ = !board.empty_squares();
         let targets = board.queen_moves(d4.into(), occ);
         let expected_targets: BitBoard = vec![
             // Rook moves
-            "d5".into(),
-            "d6".into(),
-            "d7".into(),
-            "d8".into(),
-            "d3".into(),
-            "d2".into(),
-            "d1".into(),
-            "e4".into(),
-            "f4".into(),
-            "g4".into(),
-            "h4".into(),
-            "c4".into(),
-            "b4".into(),
-            "a4".into(),
+            Square::D5,
+            Square::D6,
+            Square::D7,
+            Square::D8,
+            Square::D3,
+            Square::D2,
+            Square::D1,
+            Square::E4,
+            Square::F4,
+            Square::G4,
+            Square::H4,
+            Square::C4,
+            Square::B4,
+            Square::A4,
             // Bishop moves
-            "e5".into(),
-            "f6".into(),
-            "g7".into(),
-            "h8".into(),
-            "c5".into(),
-            "b6".into(),
-            "a7".into(),
-            "e3".into(),
-            "f2".into(),
-            "g1".into(),
-            "c3".into(),
-            "b2".into(),
-            "a1".into(),
+            Square::E5,
+            Square::F6,
+            Square::G7,
+            Square::H8,
+            Square::C5,
+            Square::B6,
+            Square::A7,
+            Square::E3,
+            Square::F2,
+            Square::G1,
+            Square::C3,
+            Square::B2,
+            Square::A1,
         ]
         .into();
         assert_eq!(targets, expected_targets);
@@ -2108,36 +2206,36 @@ mod move_tests {
     #[test]
     fn test_queen_move_blocked() {
         let mut board = Board::empty();
-        board.white_mut()[Piece::Queen] = vec!["d4".into()].into();
-        board.black_mut()[Pawn] = vec!["d6".into(), "f4".into(), "b6".into()].into();
-        let d4: Square = "d4".into();
+        board.white_mut()[Piece::Queen] = vec![Square::D4].into();
+        board.black_mut()[Pawn] = vec![Square::D6, Square::F4, Square::B6].into();
+        let d4: Square = Square::D4;
         let occ = !board.empty_squares();
         let targets = board.queen_moves(d4.into(), occ);
         let expected_targets: BitBoard = vec![
             // Rook moves
-            "d5".into(),
-            "d6".into(),
-            "d3".into(),
-            "d2".into(),
-            "d1".into(),
-            "e4".into(),
-            "f4".into(),
-            "c4".into(),
-            "b4".into(),
-            "a4".into(),
+            Square::D5,
+            Square::D6,
+            Square::D3,
+            Square::D2,
+            Square::D1,
+            Square::E4,
+            Square::F4,
+            Square::C4,
+            Square::B4,
+            Square::A4,
             // Bishop moves
-            "e5".into(),
-            "f6".into(),
-            "c5".into(),
-            "b6".into(),
-            "e3".into(),
-            "f2".into(),
-            "g1".into(),
-            "c3".into(),
-            "b2".into(),
-            "a1".into(),
-            "g7".into(),
-            "h8".into(),
+            Square::E5,
+            Square::F6,
+            Square::C5,
+            Square::B6,
+            Square::E3,
+            Square::F2,
+            Square::G1,
+            Square::C3,
+            Square::B2,
+            Square::A1,
+            Square::G7,
+            Square::H8,
         ]
         .into();
         assert_eq!(targets, expected_targets);
@@ -2146,16 +2244,16 @@ mod move_tests {
     #[test]
     fn test_pawn_capture() {
         let mut board = Board::empty();
-        board.white_mut()[Pawn] = vec!["e4".into()].into();
-        board.black_mut()[Pawn] = vec!["d5".into()].into();
+        board.white_mut()[Pawn] = vec![Square::E4].into();
+        board.black_mut()[Pawn] = vec![Square::D5].into();
         let mut moves = MoveArray::new();
         board.pawn_captures(Side::White, &mut moves);
 
         assert_eq!(
             *moves.iter().next().unwrap(),
             Move::captured(
-                Square::from("e4").into(),
-                Square::from("d5").into(),
+                Square::E4.into(),
+                Square::D5.into(),
                 Piece::Pawn,
                 Piece::Pawn,
             )
@@ -2168,12 +2266,13 @@ mod pgn_tests {
     use std::io::Read as _;
 
     use crate::{
-        board::{Board, Indice, Square},
+        board::{Board, Indice},
         pgn::parse_pgn,
         trace,
     };
 
     #[test]
+    #[ignore = "very slow test, but useful for debugging PGN parsing and move generation"]
     fn test_pgn_conformance() {
         let _trace = trace::capture();
         let mut pgn_file = std::fs::File::open("tests/data/games.pgn").unwrap();
@@ -2208,8 +2307,8 @@ mod pgn_tests {
                         let piece_matches = mw.piece == mw_.piece_moved();
                         let from_matches = match (mw.from_hrank, mw.from_vrank) {
                             (None, None) => true,
-                            (None, Some(vrank)) => vrank == Square::from(mw_.from()).file,
-                            (Some(hrank), None) => hrank == Square::from(mw_.from()).rank,
+                            (None, Some(file)) => file as u8 == mw_.from().file(),
+                            (Some(rank), None) => rank as u8 == mw_.from().rank(),
                             (Some(_), Some(_)) => unreachable!(),
                         };
                         let promotion_matches = mw
@@ -2239,8 +2338,8 @@ mod pgn_tests {
                         let piece_matches = mb.piece == mb_.piece_moved();
                         let from_matches = match (mb.from_hrank, mb.from_vrank) {
                             (None, None) => true,
-                            (None, Some(vrank)) => vrank == Square::from(mb_.from()).file,
-                            (Some(hrank), None) => hrank == Square::from(mb_.from()).rank,
+                            (None, Some(file)) => file as u8 == mb_.from().file(),
+                            (Some(rank), None) => rank as u8 == mb_.from().rank(),
                             (Some(_), Some(_)) => unreachable!(),
                         };
                         let promotion_matches = mb

@@ -44,7 +44,7 @@ impl Zobrist {
             ] {
                 let bitboard = board.board[side][piece];
                 for square in bitboard.indices() {
-                    hash ^= self.pieces[side as usize][piece as usize][square.0 as usize];
+                    hash ^= self.pieces[side as usize][piece as usize][square.idx() as usize];
                 }
             }
         }
@@ -74,7 +74,7 @@ impl Zobrist {
     }
 
     pub fn piece_hash(&self, side: Side, piece: Piece, sq: Indice) -> u64 {
-        self.pieces[side as usize][piece as usize][sq.0 as usize]
+        self.pieces[side as usize][piece as usize][sq.idx() as usize]
     }
     pub fn side_to_move_hash(&self) -> u64 {
         self.side_to_move

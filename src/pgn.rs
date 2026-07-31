@@ -151,10 +151,7 @@ pub fn parse_move_pgn(s: &str) -> Move {
             let castle = Some(long_castle);
             return Move {
                 piece: Piece::King,
-                to: Square {
-                    file: File::A,
-                    rank: Rank::R1,
-                },
+                to: Square::A1, // placeholder; replaced by the castle-target fixup below
                 from_hrank: None,
                 from_vrank: None,
                 capturing: false,
@@ -256,10 +253,7 @@ pub fn parse_move_pgn(s: &str) -> Move {
         Some(other) => panic!("Invalid move, piece is '{other}' in '{s}'"),
     }
 
-    let to = Square {
-        rank: h_rank,
-        file: v_rank,
-    };
+    let to = Square::new(v_rank, h_rank);
 
     Move {
         piece,
@@ -305,10 +299,10 @@ pub fn parse_pgn(s: &str) -> GameRecord {
                 let mut move_ = parse_move_pgn(t);
                 match move_.castle {
                     Some(true) => {
-                        move_.to = "c1".into();
+                        move_.to = Square::C1;
                     }
                     Some(false) => {
-                        move_.to = "g1".into();
+                        move_.to = Square::G1;
                     }
                     None => {}
                 }
@@ -320,10 +314,10 @@ pub fn parse_pgn(s: &str) -> GameRecord {
                 let mut move_ = parse_move_pgn(t);
                 match move_.castle {
                     Some(true) => {
-                        move_.to = "c8".into();
+                        move_.to = Square::C8;
                     }
                     Some(false) => {
-                        move_.to = "g8".into();
+                        move_.to = Square::G8;
                     }
                     None => {}
                 }

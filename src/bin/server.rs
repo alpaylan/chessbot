@@ -22,7 +22,7 @@ struct AppState {
 #[tokio::main]
 async fn main() {
     let state = AppState {
-        game: Arc::new(RwLock::new(Game::new())),
+        game: Arc::new(RwLock::new(Game::default())),
     };
 
     let app = Router::new()
@@ -97,7 +97,7 @@ async fn get_board_text(State(state): State<AppState>) -> impl IntoResponse {
 
 async fn post_reset(State(state): State<AppState>) -> impl IntoResponse {
     let mut game = state.game.write().await;
-    *game = Game::new();
+    *game = Game::default();
     StatusCode::NO_CONTENT
 }
 

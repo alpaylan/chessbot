@@ -9,3 +9,12 @@ pub mod stockfish;
 pub mod tables;
 pub mod trace;
 pub mod zobrist;
+
+macro_rules! ensure {
+    ($cond:expr, $($msg:tt)*) => {
+        if !$cond {
+            return Err(format!($($msg)*));
+        }
+    };
+}
+pub(crate) use ensure;

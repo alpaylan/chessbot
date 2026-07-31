@@ -65,7 +65,7 @@ fn diagnose(fen: &str, mut depth: u32) -> String {
         return "(stockfish not found: install it or set STOCKFISH=/path to get an automatic divide diff)"
             .to_string();
     };
-    let mut board = Board::from_fen(fen);
+    let mut board = Board::from_fen(fen).unwrap();
     let mut path: Vec<String> = Vec::new();
     let mut report = String::new();
 
@@ -127,7 +127,7 @@ fn diagnose(fen: &str, mut depth: u32) -> String {
 /// Assert a perft count; on mismatch, panic with an automatic divide diff
 /// against stockfish that names the exact missing/illegal move.
 fn assert_perft(fen: &str, depth: u32, expected: u64) {
-    let board = Board::from_fen(fen);
+    let board = Board::from_fen(fen).unwrap();
     let got = perft(&board, depth);
     if got != expected {
         let report = diagnose(fen, depth);

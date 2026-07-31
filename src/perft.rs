@@ -5,6 +5,7 @@
 use std::collections::HashMap;
 
 use crate::board::{Board, Piece, Side, Square};
+use crate::fen;
 use crate::moves::Move;
 use crate::stockfish::Stockfish;
 
@@ -92,7 +93,7 @@ pub fn diagnose_full(fen: &str, mut depth: u32) -> (String, Option<Divergence>) 
             None,
         );
     };
-    let mut board = Board::from_fen(fen);
+    let mut board = Board::from_fen(fen).expect("invalid FEN");
     let mut path: Vec<String> = Vec::new();
     let mut report = String::new();
 
@@ -113,7 +114,7 @@ pub fn diagnose_full(fen: &str, mut depth: u32) -> (String, Option<Divergence>) 
                 root_fen: fen.to_string(),
                 root_depth: depth + path.len() as u32,
                 path: path.clone(),
-                node_fen: crate::fen::print_fen(&board),
+                node_fen: fen::print_fen(&board),
                 node_depth: depth,
                 side_to_move: board.side,
                 ours: o,
@@ -188,7 +189,7 @@ pub fn side_to_move(fen: &str) -> Side {
 /// self-contained HTML report (board + both engines' moves) to
 /// `perft_failures/` for visual inspection.
 pub fn assert_perft(fen: &str, depth: u32, expected: u64) {
-    let board = Board::from_fen(fen);
+    let board = Board::from_fen(fen).expect("invalid FEN");
     let got = perft(&board, depth);
     if got != expected {
         let (report, divergence) = diagnose_full(fen, depth);

@@ -106,13 +106,13 @@ impl Move {
 
     #[inline]
     pub fn from_u32(value: u32) -> Option<Move> {
-        let from = Indice((value & 0x3F) as u8);
-        let to = Indice(((value >> 6) & 0x3F) as u8);
+        let from = Indice::new((value & 0x3F) as u8);
+        let to = Indice::new(((value >> 6) & 0x3F) as u8);
         let piece_moved = ((value >> 12) & 0x0F) as u8;
         let piece_captured = ((value >> 16) & 0x0F) as u8;
         let promotion_piece = ((value >> 20) & 0x0F) as u8;
 
-        if from.0 > 63 || to.0 > 63 || from == to {
+        if from.idx() > 63 || to.idx() > 63 || from == to {
             return None;
         }
 
@@ -156,15 +156,13 @@ impl Move {
         piece_captured: Option<Piece>,
         promotion_piece: Option<Piece>,
     ) -> Move {
-        // println!("Creating move from: {from:?}, to: {to:?}, piece_moved: {piece_moved}, piece_captured: {piece_captured}, promotion_piece: {promotion_piece}");
         debug_assert_ne!(from, to, "From should never be the same");
         let mut value = 0u32;
-        value |= from.0 as u32 & 0x3F;
-        value |= (to.0 as u32 & 0x3F) << 6;
+        value |= (from.idx() & 0x3F) as u32;
+        value |= (to.idx() as u32 & 0x3F) << 6;
         value |= (piece_moved as u32 & 0x0F) << 12;
         value |= (piece_captured.map_or(Piece::NONE as u32, |p| p as u32) & 0x0F) << 16;
         value |= (promotion_piece.map_or(Piece::NONE as u32, |p| p as u32) & 0x0F) << 20;
-        // println!("Encoded move value: {}", value);
         Move(value)
     }
 
@@ -176,11 +174,11 @@ impl Move {
 
     #[inline]
     pub fn from(self) -> Indice {
-        Indice((self.0 & 0x3F) as u8)
+        Indice::new((self.0 & 0x3F) as u8)
     }
     #[inline]
     pub fn to(self) -> Indice {
-        Indice(((self.0 >> 6) & 0x3F) as u8)
+        Indice::new(((self.0 >> 6) & 0x3F) as u8)
     }
     #[inline]
     pub fn piece_moved(self) -> Piece {

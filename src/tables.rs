@@ -67,7 +67,9 @@ impl Tables {
                 if from == to {
                     continue;
                 }
-                if let Some(dir) = Direction::between(Indice(from as u8), Indice(to as u8)) {
+                if let Some(dir) =
+                    Direction::between(Indice::new(from as u8), Indice::new(to as u8))
+                {
                     let mut ray = BitBoard(0);
                     let mut current = BitBoard(1u64 << from);
                     loop {
@@ -100,7 +102,9 @@ impl Tables {
                 if from == to {
                     continue;
                 }
-                if let Some(dir) = Direction::between(Indice(from as u8), Indice(to as u8)) {
+                if let Some(dir) =
+                    Direction::between(Indice::new(from as u8), Indice::new(to as u8))
+                {
                     let mut ray = BitBoard(0);
                     let mut current = BitBoard(1u64 << from);
                     loop {
@@ -197,46 +201,45 @@ mod map_tests {
     use super::*;
     #[test]
     fn test_ray_map() {
-        let square = Square::from("d4");
+        let square = Square::D4;
         let square_index = Indice::from(square);
         let ray = TABLES.rays[Direction::West as usize][usize::from(square_index)].clone();
-        let expected_ray: BitBoard = vec!["c4".into(), "b4".into(), "a4".into()].into();
+        let expected_ray: BitBoard = vec![Square::C4, Square::B4, Square::A4].into();
         assert_eq!(ray, expected_ray);
         let ray = TABLES.rays[Direction::Northeast as usize][usize::from(square_index)].clone();
-        let expected_ray: BitBoard =
-            vec!["e5".into(), "f6".into(), "g7".into(), "h8".into()].into();
+        let expected_ray: BitBoard = vec![Square::E5, Square::F6, Square::G7, Square::H8].into();
         assert_eq!(ray, expected_ray);
         let ray = TABLES.rays[Direction::South as usize][usize::from(square_index)].clone();
-        let expected_ray: BitBoard = vec!["d3".into(), "d2".into(), "d1".into()].into();
+        let expected_ray: BitBoard = vec![Square::D3, Square::D2, Square::D1].into();
         assert_eq!(ray, expected_ray);
         let ray = TABLES.rays[Direction::Southwest as usize][usize::from(square_index)].clone();
-        let expected_ray: BitBoard = vec!["c3".into(), "b2".into(), "a1".into()].into();
+        let expected_ray: BitBoard = vec![Square::C3, Square::B2, Square::A1].into();
         assert_eq!(ray, expected_ray);
-        let square = Square::from("h8");
+        let square = Square::H8;
         let square_index = Indice::from(square);
         let ray = TABLES.rays[Direction::Southwest as usize][usize::from(square_index)].clone();
         let expected_ray: BitBoard = vec![
-            "g7".into(),
-            "f6".into(),
-            "e5".into(),
-            "d4".into(),
-            "c3".into(),
-            "b2".into(),
-            "a1".into(),
+            Square::G7,
+            Square::F6,
+            Square::E5,
+            Square::D4,
+            Square::C3,
+            Square::B2,
+            Square::A1,
         ]
         .into();
         assert_eq!(ray, expected_ray);
-        let square = Square::from("a1");
+        let square = Square::A1;
         let square_index = Indice::from(square);
         let ray = TABLES.rays[Direction::Northeast as usize][usize::from(square_index)].clone();
         let expected_ray: BitBoard = vec![
-            "b2".into(),
-            "c3".into(),
-            "d4".into(),
-            "e5".into(),
-            "f6".into(),
-            "g7".into(),
-            "h8".into(),
+            Square::B2,
+            Square::C3,
+            Square::D4,
+            Square::E5,
+            Square::F6,
+            Square::G7,
+            Square::H8,
         ]
         .into();
         assert_eq!(ray, expected_ray);
@@ -244,51 +247,51 @@ mod map_tests {
 
     #[test]
     fn test_between_map() {
-        let square1 = Square::from("d4");
-        let square2 = Square::from("d7");
+        let square1 = Square::D4;
+        let square2 = Square::D7;
         let square1_index = Indice::from(square1);
         let square2_index = Indice::from(square2);
         let between =
             TABLES.between[usize::from(square1_index)][usize::from(square2_index)].clone();
-        let expected_between: BitBoard = vec!["d5".into(), "d6".into()].into();
+        let expected_between: BitBoard = vec![Square::D5, Square::D6].into();
         assert_eq!(between, expected_between);
 
-        let square1 = Square::from("a1");
-        let square2 = Square::from("h8");
-        let square1_index = Indice::from(square1);
-        let square2_index = Indice::from(square2);
-        let between =
-            TABLES.between[usize::from(square1_index)][usize::from(square2_index)].clone();
-        let expected_between: BitBoard = vec![
-            "b2".into(),
-            "c3".into(),
-            "d4".into(),
-            "e5".into(),
-            "f6".into(),
-            "g7".into(),
-        ]
-        .into();
-        assert_eq!(between, expected_between);
-
-        let square1 = Square::from("h1");
-        let square2 = Square::from("a8");
+        let square1 = Square::A1;
+        let square2 = Square::H8;
         let square1_index = Indice::from(square1);
         let square2_index = Indice::from(square2);
         let between =
             TABLES.between[usize::from(square1_index)][usize::from(square2_index)].clone();
         let expected_between: BitBoard = vec![
-            "g2".into(),
-            "f3".into(),
-            "e4".into(),
-            "d5".into(),
-            "c6".into(),
-            "b7".into(),
+            Square::B2,
+            Square::C3,
+            Square::D4,
+            Square::E5,
+            Square::F6,
+            Square::G7,
         ]
         .into();
         assert_eq!(between, expected_between);
 
-        let square1 = Square::from("a1");
-        let square2 = Square::from("a1");
+        let square1 = Square::H1;
+        let square2 = Square::A8;
+        let square1_index = Indice::from(square1);
+        let square2_index = Indice::from(square2);
+        let between =
+            TABLES.between[usize::from(square1_index)][usize::from(square2_index)].clone();
+        let expected_between: BitBoard = vec![
+            Square::G2,
+            Square::F3,
+            Square::E4,
+            Square::D5,
+            Square::C6,
+            Square::B7,
+        ]
+        .into();
+        assert_eq!(between, expected_between);
+
+        let square1 = Square::A1;
+        let square2 = Square::A1;
         let square1_index = Indice::from(square1);
         let square2_index = Indice::from(square2);
         let between =
@@ -296,8 +299,8 @@ mod map_tests {
         let expected_between: BitBoard = BitBoard(0);
         assert_eq!(between, expected_between);
 
-        let square1 = Square::from("a1");
-        let square2 = Square::from("b2");
+        let square1 = Square::A1;
+        let square2 = Square::B2;
         let square1_index = Indice::from(square1);
         let square2_index = Indice::from(square2);
         let between =
@@ -305,8 +308,8 @@ mod map_tests {
         let expected_between: BitBoard = BitBoard(0);
         assert_eq!(between, expected_between);
 
-        let square1 = Square::from("a1");
-        let square2 = Square::from("c2");
+        let square1 = Square::A1;
+        let square2 = Square::C2;
         let square1_index = Indice::from(square1);
         let square2_index = Indice::from(square2);
         let between =
@@ -317,62 +320,62 @@ mod map_tests {
 
     #[test]
     fn test_line_map() {
-        let square1 = Square::from("d4");
-        let square2 = Square::from("d7");
+        let square1 = Square::D4;
+        let square2 = Square::D7;
         let square1_index = Indice::from(square1);
         let square2_index = Indice::from(square2);
         let line = TABLES.line[usize::from(square1_index)][usize::from(square2_index)].clone();
         let expected_line: BitBoard = vec![
-            "d1".into(),
-            "d2".into(),
-            "d3".into(),
-            "d4".into(),
-            "d5".into(),
-            "d6".into(),
-            "d7".into(),
-            "d8".into(),
+            Square::D1,
+            Square::D2,
+            Square::D3,
+            Square::D4,
+            Square::D5,
+            Square::D6,
+            Square::D7,
+            Square::D8,
         ]
         .into();
         assert_eq!(line, expected_line);
 
-        let square1 = Square::from("a1");
-        let square2 = Square::from("h8");
+        let square1 = Square::A1;
+        let square2 = Square::H8;
         let square1_index = Indice::from(square1);
         let square2_index = Indice::from(square2);
         let line = TABLES.line[usize::from(square1_index)][usize::from(square2_index)].clone();
         let expected_line: BitBoard = vec![
-            "a1".into(),
-            "b2".into(),
-            "c3".into(),
-            "d4".into(),
-            "e5".into(),
-            "f6".into(),
-            "g7".into(),
-            "h8".into(),
+            Square::A1,
+            Square::B2,
+            Square::C3,
+            Square::D4,
+            Square::E5,
+            Square::F6,
+            Square::G7,
+            Square::H8,
         ]
         .into();
         assert_eq!(line, expected_line);
 
-        let square1 = Square::from("h1");
-        let square2 = Square::from("a8");
+        let square1 = Square::H1;
+        let square2 = Square::A8;
         let square1_index = Indice::from(square1);
         let square2_index = Indice::from(square2);
         let line = TABLES.line[usize::from(square1_index)][usize::from(square2_index)].clone();
         let expected_line: BitBoard = vec![
-            "h1".into(),
-            "g2".into(),
-            "f3".into(),
-            "e4".into(),
-            "d5".into(),
-            "c6".into(),
-            "b7".into(),
-            "a8".into(),
+            Square::H1,
+            Square::G2,
+            Square::F3,
+            Square::E4,
+            Square::D5,
+            Square::C6,
+            Square::B7,
+            Square::A8,
         ]
         .into();
         assert_eq!(line, expected_line);
 
-        let square1 = Square::from("a1");
-        let square2 = Square::from("a1");
+        let square1 = Square::A1;
+        let square2 = Square::A1;
         let square1_index = Indice::from(square1);
         let square2_index = Indice::from(square2);
         let line = TABLES.line[usize::from(square1_index)][usize::from(square2_index)].clone();

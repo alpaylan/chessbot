@@ -1,21 +1,35 @@
 use crate::{
     board::{BitBoard, Board, EnPassant, File, Indice, Rank, Side, Square},
+    ensure,
     zobrist::ZOBRIST,
 };
 
 pub fn parse_fen(s: &str) -> Result<Board, String> {
-    let parts: Vec<&str> = s.split_whitespace().collect();
-    assert!(parts.len() == 6, "FEN must have 6 parts");
-    let ranks = parts[0].split('/').collect::<Vec<&str>>();
-    assert!(ranks.len() == 8, "FEN must have 8 ranks");
+    let parts: [&str; 6] = s
+        .split_whitespace()
+        .collect::<Vec<&str>>()
+        .try_into()
+        .map_err(|_| "FEN must have 6 parts".to_string())?;
+
+    let ranks: [&str; 8] = parts[0]
+        .split('/')
+        .collect::<Vec<&str>>()
+        .try_into()
+        .map_err(|_| {
+            format!(
+                "FEN must have 8 ranks, got {}: {}",
+                parts[0].split('/').count(),
+                parts[0]
+            )
+        })?;
 
     let mut board = Board::empty();
 
     for (rank_count, rank) in ranks.iter().enumerate() {
         let mut file_count = 0;
         for c in rank.chars() {
-            if c.is_ascii_digit() {
-                file_count += c.to_digit(10).unwrap();
+            if let Some(digit) = c.to_digit(10) {
+                file_count += digit;
             } else {
                 let piece = match c {
                     'p' | 'P' => crate::board::Piece::Pawn,
@@ -33,14 +47,17 @@ pub fn parse_fen(s: &str) -> Result<Board, String> {
                 };
 
                 board.board[side][piece] |= BitBoard::from(Indice::from(Square::new(
-                    File::from(file_count as u8),
-                    Rank::from(7 - rank_count as u8),
+                    File::new(file_count as u8)
+                        .ok_or_else(|| format!("Invalid file: {}", file_count))?,
+                    Rank::new(7 - rank_count as u8)
+                        .ok_or_else(|| format!("Invalid rank: {}", 7 - rank_count as u8))?,
                 )));
 
                 file_count += 1;
             }
         }
-        assert!(file_count == 8, "Each rank must have 8 files");
+
+        ensure!(file_count == 8, "Each rank must have 8 files");
     }
 
     board.side = match parts[1] {
@@ -64,8 +81,24 @@ pub fn parse_fen(s: &str) -> Result<Board, String> {
 
     // Parse en passant square
     if parts[3] != "-" {
-        let file = File::from(parts[3].chars().next().unwrap() as u8 - b'a');
-        let rank = Rank::from(parts[3].chars().nth(1).unwrap() as u8 - b'1');
+        let file_rank: [char; 2] =
+            parts[3]
+                .chars()
+                .collect::<Vec<char>>()
+                .try_into()
+                .map_err(|_| {
+                    format!(
+                        "Invalid en passant square: {} (must be 2 characters)",
+                        parts[3]
+                    )
+                })?;
+
+        let file = File::new(file_rank[0] as u8 - b'a')
+            .ok_or_else(|| format!("Invalid en passant file: {}", file_rank[0]))?;
+
+        let rank = Rank::new(file_rank[1] as u8 - b'1')
+            .ok_or_else(|| format!("Invalid en passant rank: {}", file_rank[1]))?;
+
         let ep_target = BitBoard::from(Indice::from(Square::new(file, rank)));
         let ep_source = if board.side == Side::White {
             ep_target.shift_backward(Side::White)
@@ -75,6 +108,7 @@ pub fn parse_fen(s: &str) -> Result<Board, String> {
         let ep_source = (ep_source.shift_east()
             & board.board[board.side][crate::board::Piece::Pawn])
             | (ep_source.shift_west() & board.board[board.side][crate::board::Piece::Pawn]);
+
         board.en_passant = EnPassant {
             capturer: ep_source,
             target: ep_target,
@@ -82,10 +116,14 @@ pub fn parse_fen(s: &str) -> Result<Board, String> {
     }
 
     // Parse halfmove clock
-    board.halfmove_clock = parts[4].parse().unwrap_or(0);
+    board.halfmove_clock = parts[4]
+        .parse()
+        .map_err(|_| format!("Invalid halfmove clock: {}", parts[4]))?;
 
     // Parse fullmove number
-    board.fullmove_number = parts[5].parse().unwrap_or(1);
+    board.fullmove_number = parts[5]
+        .parse()
+        .map_err(|_| format!("Invalid fullmove number: {}", parts[5]))?;
 
     board.hash = ZOBRIST.hash_from_scratch(&board);
 
@@ -97,7 +135,7 @@ pub fn print_fen(board: &Board) -> String {
     for rank in (0..8).rev() {
         let mut empty_count = 0;
         for file in 0..8 {
-            let square = Square::new(File::from(file), Rank::from(rank));
+            let square = Square::new(File::new(file).unwrap(), Rank::new(rank).unwrap());
             let indice = Indice::from(square);
             let piece = board.maybe_piece_at(indice);
             if let Some((piece, side)) = piece {
@@ -166,11 +204,11 @@ pub fn print_fen(board: &Board) -> String {
     // pawns able to capture — possibly two of them, so never sole() it here.
     if board.en_passant.target.0 != 0 {
         let ep_square = Square::from(board.en_passant.target.sole());
-        let file = ep_square.file;
-        let rank = ep_square.rank;
+        let file = ep_square.file();
+        let rank = ep_square.rank();
         fen.push(' ');
-        fen.push(file.to_string().chars().next().unwrap());
-        fen.push(rank.to_string().chars().next().unwrap());
+        fen.push(file.into());
+        fen.push(rank.into());
     } else {
         fen.push_str(" -");
     }
