@@ -69,6 +69,14 @@ impl MoveArray {
     pub fn is_empty(&self) -> bool {
         self.len == 0
     }
+
+    #[inline]
+    pub fn sort_by<F>(&mut self, mut compare: F)
+    where
+        F: FnMut(&Move, &Move) -> std::cmp::Ordering,
+    {
+        self.moves[..self.len].sort_by(|a, b| compare(a, b));
+    }
 }
 
 impl Index<usize> for MoveArray {
@@ -193,6 +201,7 @@ impl Move {
             Some(unsafe { std::mem::transmute::<u8, Piece>(captured) })
         }
     }
+
     #[inline]
     pub fn promotion_piece(self) -> Option<Piece> {
         let promoted = ((self.0 >> 20) & 0x0F) as u8;

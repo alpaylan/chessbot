@@ -119,22 +119,26 @@ pub fn parse_move_pgn(s: &str) -> Move {
     match parts.peek() {
         Some('N') => {
             parts.next();
-            debug_assert_eq!(parts.next().expect("Promotion requires trailing '='"), '=');
+            let eq = parts.next().expect("Promotion requires trailing '='");
+            debug_assert_eq!(eq, '=');
             promoting = Some(Piece::Knight);
         }
         Some('B') => {
             parts.next();
-            debug_assert_eq!(parts.next().expect("Promotion requires trailing '='"), '=');
+            let eq = parts.next().expect("Promotion requires trailing '='");
+            debug_assert_eq!(eq, '=');
             promoting = Some(Piece::Bishop);
         }
         Some('Q') => {
             parts.next();
-            debug_assert_eq!(parts.next().expect("Promotion requires trailing '='"), '=');
+            let eq = parts.next().expect("Promotion requires trailing '='");
+            debug_assert_eq!(eq, '=');
             promoting = Some(Piece::Queen);
         }
         Some('R') => {
             parts.next();
-            debug_assert_eq!(parts.next().expect("Promotion requires trailing '='"), '=');
+            let eq = parts.next().expect("Promotion requires trailing '='");
+            debug_assert_eq!(eq, '=');
             promoting = Some(Piece::Rook);
         }
         Some('O') => {

@@ -1,6 +1,6 @@
 use crate::{
     board::{BitBoard, Board, EnPassant, File, Indice, Rank, Side, Square},
-    ensure,
+    ensure, eval,
     zobrist::ZOBRIST,
 };
 
@@ -126,6 +126,8 @@ pub fn parse_fen(s: &str) -> Result<Board, String> {
         .map_err(|_| format!("Invalid fullmove number: {}", parts[5]))?;
 
     board.hash = ZOBRIST.hash_from_scratch(&board);
+
+    board.psqt = eval::apply(&board);
 
     Ok(board)
 }

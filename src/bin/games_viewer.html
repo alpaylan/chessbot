@@ -1,0 +1,193 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>match viewer</title>
+<style>
+  :root {
+    --bg: #ffffff; --fg: #1a1a1a; --muted: #6a6a6a; --panel: #f4f4f4;
+    --light-sq: #f0d9b5; --dark-sq: #b58863;
+    --hl-from: #f7ec5e; --hl-to: #8fd18f; --sel: #4a80c9;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #1c1c1e; --fg: #eaeaea; --muted: #9a9a9a; --panel: #2a2a2c;
+      --light-sq: #9c8560; --dark-sq: #6b4f37;
+      --hl-from: #a89b2e; --hl-to: #4f8f4f; --sel: #6ea3f0;
+    }
+  }
+  body { background: var(--bg); color: var(--fg); font: 14px/1.5 system-ui, sans-serif; margin: 1rem 1.5rem; }
+  h1 { font-size: 1rem; margin: 0 0 .75rem; }
+  h1 .file { color: var(--muted); font-weight: 400; }
+  .layout { display: flex; gap: 1.5rem; align-items: flex-start; flex-wrap: wrap; }
+
+  .games { min-width: 15rem; max-width: 18rem; max-height: 32rem; overflow-y: auto; }
+  .game { padding: .4rem .6rem; border-radius: .4rem; cursor: pointer; border: 1px solid transparent; margin-bottom: .25rem; }
+  .game:hover { background: var(--panel); }
+  .game.sel { border-color: var(--sel); background: var(--panel); }
+  .game .res { color: var(--muted); font-size: .8rem; }
+  .game .err { color: #c0392b; font-size: .75rem; }
+
+  .board { display: grid; grid-template-columns: 1.1rem repeat(8, 2.9rem); grid-auto-rows: 2.9rem; user-select: none; }
+  .board .coord { display: flex; align-items: center; justify-content: center; font-size: .65rem; color: var(--muted); }
+  .board .coord.file { height: 1.1rem; }
+  .sq { display: flex; align-items: center; justify-content: center; font-size: 2rem; }
+  .sq.light { background: var(--light-sq); }
+  .sq.dark { background: var(--dark-sq); }
+  .sq.hl-from { outline: 3px solid var(--hl-from); outline-offset: -3px; }
+  .sq.hl-to { outline: 3px solid var(--hl-to); outline-offset: -3px; }
+  .sq .p.white { color: #fff; text-shadow: 0 0 2px #000, 0 1px 1px #000; }
+  .sq .p.black { color: #111; text-shadow: 0 0 2px #fff8; }
+
+  .center { display: flex; flex-direction: column; gap: .6rem; }
+  .nav { display: flex; gap: .4rem; align-items: center; }
+  .nav button { font: inherit; padding: .25rem .7rem; border-radius: .35rem; border: 1px solid var(--muted); background: var(--panel); color: var(--fg); cursor: pointer; }
+  .nav .status { color: var(--muted); font-size: .85rem; margin-left: .5rem; }
+
+  .moves { max-width: 22rem; min-width: 17rem; max-height: 32rem; overflow-y: auto; }
+  .mvrow { display: flex; gap: .5rem; font-family: ui-monospace, monospace; font-size: .82rem; padding: .1rem .3rem; border-radius: .25rem; cursor: pointer; }
+  .mvrow:hover { background: var(--panel); }
+  .mvrow.sel { background: var(--panel); outline: 1px solid var(--sel); }
+  .mvrow .n { color: var(--muted); width: 2.2rem; }
+  .mvrow .san { width: 4.5rem; }
+  .mvrow .cm { color: var(--muted); }
+  .hint { color: var(--muted); font-size: .78rem; }
+</style>
+</head>
+<body>
+<h1>match viewer <span class="file" id="file"></span></h1>
+<div class="layout">
+  <div class="games" id="games"></div>
+  <div class="center">
+    <div class="board" id="board"></div>
+    <div class="nav">
+      <button id="first">|«</button>
+      <button id="prev">‹</button>
+      <button id="next">›</button>
+      <button id="last">»|</button>
+      <span class="status" id="status"></span>
+    </div>
+    <div class="hint">←/→ step, Home/End jump, ↑/↓ switch game</div>
+  </div>
+  <div class="moves" id="moves"></div>
+</div>
+<script>
+const DATA = /*__DATA__*/null;
+
+const GLYPHS = { k:"♚", q:"♛", r:"♜", b:"♝", n:"♞", p:"♟" };
+let gi = 0, pi = 0; // selected game, ply (0 = start position)
+
+function game() { return DATA.games[gi]; }
+function fenAt(p) { return p === 0 ? game().startFen : game().plies[p - 1].fen; }
+
+function renderBoard() {
+  const board = document.getElementById("board");
+  board.innerHTML = "";
+  const rows = fenAt(pi).split(" ")[0].split("/");
+  for (let r = 0; r < 8; r++) {
+    const rank = 8 - r;
+    const coord = document.createElement("div");
+    coord.className = "coord";
+    coord.textContent = rank;
+    board.appendChild(coord);
+    let file = 0;
+    for (const ch of rows[r]) {
+      if (ch >= "1" && ch <= "8") {
+        for (let i = 0; i < +ch; i++) board.appendChild(square(file++, rank));
+      } else {
+        const sq = square(file++, rank);
+        const p = document.createElement("span");
+        p.className = "p " + (ch === ch.toUpperCase() ? "white" : "black");
+        p.textContent = GLYPHS[ch.toLowerCase()] || "?";
+        sq.appendChild(p);
+        board.appendChild(sq);
+      }
+    }
+  }
+  board.appendChild(document.createElement("div"));
+  for (let f = 0; f < 8; f++) {
+    const coord = document.createElement("div");
+    coord.className = "coord file";
+    coord.textContent = "abcdefgh"[f];
+    board.appendChild(coord);
+  }
+  if (pi > 0) {
+    const uci = game().plies[pi - 1].uci;
+    const f = board.querySelector(`[data-square="${uci.slice(0, 2)}"]`);
+    const t = board.querySelector(`[data-square="${uci.slice(2, 4)}"]`);
+    if (f) f.classList.add("hl-from");
+    if (t) t.classList.add("hl-to");
+  }
+}
+
+function square(file, rank) {
+  const sq = document.createElement("div");
+  sq.className = "sq " + ((file + rank) % 2 ? "light" : "dark");
+  sq.dataset.square = "abcdefgh"[file] + rank;
+  return sq;
+}
+
+function renderGames() {
+  const el = document.getElementById("games");
+  el.innerHTML = "";
+  DATA.games.forEach((g, i) => {
+    const d = document.createElement("div");
+    d.className = "game" + (i === gi ? " sel" : "");
+    const t = g.tags;
+    d.innerHTML = `<div>${t.White ?? "?"} – ${t.Black ?? "?"}</div>
+      <div class="res">${t.Result ?? ""} · ${g.plies.length} plies · ${t.Termination ?? ""}</div>`
+      + (g.error ? `<div class="err">replay error: ${g.error}</div>` : "");
+    d.onclick = () => { gi = i; pi = 0; renderAll(); };
+    el.appendChild(d);
+  });
+  const sel = el.querySelector(".sel");
+  if (sel) sel.scrollIntoView({ block: "nearest" });
+}
+
+function renderMoves() {
+  const el = document.getElementById("moves");
+  el.innerHTML = "";
+  game().plies.forEach((p, i) => {
+    const row = document.createElement("div");
+    row.className = "mvrow" + (pi === i + 1 ? " sel" : "");
+    const num = i % 2 === 0 ? (i / 2 + 1) + "." : "";
+    row.innerHTML = `<span class="n">${num}</span><span class="san">${p.san}</span><span class="cm">${p.comment}</span>`;
+    row.onclick = () => { pi = i + 1; renderAll(); };
+    el.appendChild(row);
+  });
+  const sel = el.querySelector(".sel");
+  if (sel) sel.scrollIntoView({ block: "nearest" });
+}
+
+function renderStatus() {
+  const g = game();
+  const s = document.getElementById("status");
+  s.textContent = pi === 0 ? "start" : `ply ${pi}/${g.plies.length} · ${g.plies[pi - 1].uci}` +
+    (g.plies[pi - 1].comment ? ` · ${g.plies[pi - 1].comment}` : "");
+}
+
+function renderAll() { renderGames(); renderBoard(); renderMoves(); renderStatus(); }
+
+function step(d) { pi = Math.max(0, Math.min(game().plies.length, pi + d)); renderAll(); }
+function switchGame(d) { gi = Math.max(0, Math.min(DATA.games.length - 1, gi + d)); pi = 0; renderAll(); }
+
+document.getElementById("first").onclick = () => { pi = 0; renderAll(); };
+document.getElementById("prev").onclick = () => step(-1);
+document.getElementById("next").onclick = () => step(1);
+document.getElementById("last").onclick = () => { pi = game().plies.length; renderAll(); };
+document.addEventListener("keydown", e => {
+  if (e.key === "ArrowLeft") step(-1);
+  else if (e.key === "ArrowRight") step(1);
+  else if (e.key === "Home") { pi = 0; renderAll(); }
+  else if (e.key === "End") { pi = game().plies.length; renderAll(); }
+  else if (e.key === "ArrowUp") switchGame(-1);
+  else if (e.key === "ArrowDown") switchGame(1);
+  else return;
+  e.preventDefault();
+});
+
+document.getElementById("file").textContent = "— " + DATA.file;
+renderAll();
+</script>
+</body>
+</html>

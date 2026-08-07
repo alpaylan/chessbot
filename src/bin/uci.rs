@@ -1,5 +1,6 @@
 use std::error::Error;
 
+use chessanalyzer::eval;
 use chessanalyzer::random::Random;
 use chessanalyzer::{
     board::{Board, Piece, Square},
@@ -110,14 +111,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 let _ = handle_position(stream, &mut game);
             }
             Some("go") => {
-                let moves = game.board.generate_all_moves();
-                if moves.is_empty() {
+                let Some((move_, score)) = eval::search(
+                    &game.board,
+                    &eval::SearchOptions {
+                        depth: 5,
+                        sort: true,
+                    },
+                ) else {
                     println!("bestmove 0000");
                     continue;
-                }
-                let mut rng = random::rng();
-                let move_ = moves[<u64>::rand(&mut rng) as usize % moves.len()];
+                };
+
                 let uci_move = chessanalyzer::perft::to_uci(&move_);
+                println!("info score cp {score}");
                 println!("bestmove {uci_move}");
             }
             _ => {}

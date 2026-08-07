@@ -1,6 +1,8 @@
 use std::io::Read as _;
 
 use crate::board::Board;
+
+#[derive(Clone, Debug)]
 pub struct Rng {
     state: u64,
 }

@@ -13,7 +13,7 @@ use crate::{
         Piece::Rook,
         Side::{Black, White},
     },
-    fen,
+    eval, fen,
     moves::{Move, MoveArray},
     tables::TABLES,
     zobrist::ZOBRIST,
@@ -424,14 +424,25 @@ pub struct EnPassant {
 
 #[derive(Clone, Eq, PartialEq)]
 pub struct Board {
+    // Board representation: board[side][piece] = bitboard of squares occupied by that piece for that side
     pub(crate) board: BoardArray,
+    // Castling rights: short_castle_available[White] = true if White can castle kingside, etc.
     pub(crate) short_castle_available: [bool; 2],
+    // Castling rights: long_castle_available[White] = true if White can castle queenside, etc.
     pub(crate) long_castle_available: [bool; 2],
+    // En passant target square and capturer: if a pawn has just moved two squares,
+    // this indicates the square behind it and the pawn that can capture it.
     pub(crate) en_passant: EnPassant,
+    // Side to move: White or Black
     pub(crate) side: Side,
+    // Halfmove clock: number of halfmoves since the last capture or pawn move (for the fifty-move rule)
     pub(crate) halfmove_clock: u32,
+    // Fullmove number: starts at 1 and increments after Black's move
     pub(crate) fullmove_number: u32,
+    // Zobrist hash of the current position, used for transposition tables and repetition detection
     pub(crate) hash: u64,
+    // Piece-square table scores for evaluation: psqt[White] and psqt[Black] store the sum of piece-square values for each side
+    pub(crate) psqt: [i16; 2],
 }
 
 impl Debug for Board {
@@ -499,6 +510,7 @@ impl Board {
             halfmove_clock: 0,
             fullmove_number: 1,
             hash: 0,
+            psqt: [0; 2],
         }
     }
 
@@ -599,6 +611,8 @@ impl Board {
         board.long_castle_available[Black as usize] = true;
 
         board.hash = ZOBRIST.hash_from_scratch(&board);
+
+        board.psqt = eval::apply(&board);
 
         board
     }
@@ -888,6 +902,11 @@ impl Board {
         (checkers, check_span, pinned)
     }
 
+    pub fn in_check(&self) -> bool {
+        let (checkers, _, _) = self.checks(self.side);
+        !checkers.is_empty()
+    }
+
     #[instrument(skip(self))]
     pub fn generate_all_moves(&self) -> MoveArray {
         let mut moves = MoveArray::new();
@@ -1088,10 +1107,21 @@ impl Board {
     }
 
     #[inline]
-    fn toggle(&mut self, side: Side, piece: Piece, square: Indice) {
+    fn add_piece(&mut self, side: Side, piece: Piece, square: Indice) {
         let sq_bb = BitBoard::from(square);
         self.board[side][piece] ^= sq_bb;
         self.hash ^= ZOBRIST.piece_hash(side, piece, square);
+        self.psqt[side as usize] += eval::PIECE_VALUES[piece as usize]
+            + eval::PSQT[side as usize][piece as usize][square.0 as usize];
+    }
+
+    #[inline]
+    fn remove_piece(&mut self, side: Side, piece: Piece, square: Indice) {
+        let sq_bb = BitBoard::from(square);
+        self.board[side][piece] ^= sq_bb;
+        self.hash ^= ZOBRIST.piece_hash(side, piece, square);
+        self.psqt[side as usize] -= eval::PIECE_VALUES[piece as usize]
+            + eval::PSQT[side as usize][piece as usize][square.0 as usize];
     }
 
     pub fn make_move(&mut self, mv: Move) {
@@ -1138,7 +1168,7 @@ impl Board {
                 unreachable!("Capture move must specify captured piece");
             };
 
-            self.toggle(side.opponent(), piece, mv.to());
+            self.remove_piece(side.opponent(), piece, mv.to());
 
             self.halfmove_clock = 0; // reset halfmove clock on capture
         }
@@ -1163,9 +1193,9 @@ impl Board {
         let piece = mv.piece_moved();
 
         // Remove the piece from the from square
-        self.toggle(side, piece, mv.from());
+        self.remove_piece(side, piece, mv.from());
         // Add the piece to the to square
-        self.toggle(side, piece, mv.to());
+        self.add_piece(side, piece, mv.to());
 
         // En passant is only available for the single move after a double push;
         // clear any stale state, then re-set it below if this move is a double push.
@@ -1193,12 +1223,12 @@ impl Board {
                 // Castling: the generic code above already moved the king; relocate the rook.
                 if from_sq.shift_west().shift_west() == to_sq {
                     // O-O-O: rook a-file -> d-file
-                    self.toggle(side, Rook, (own_back & BitBoard::FILE_A).sole());
-                    self.toggle(side, Rook, (own_back & BitBoard::FILE_D).sole());
+                    self.remove_piece(side, Rook, (own_back & BitBoard::FILE_A).sole());
+                    self.add_piece(side, Rook, (own_back & BitBoard::FILE_D).sole());
                 } else if from_sq.shift_east().shift_east() == to_sq {
                     // O-O: rook h-file -> f-file
-                    self.toggle(side, Rook, (own_back & BitBoard::FILE_H).sole());
-                    self.toggle(side, Rook, (own_back & BitBoard::FILE_F).sole());
+                    self.remove_piece(side, Rook, (own_back & BitBoard::FILE_H).sole());
+                    self.add_piece(side, Rook, (own_back & BitBoard::FILE_F).sole());
                 }
                 self.long_castle_available[side as usize] = false;
                 self.short_castle_available[side as usize] = false;
@@ -1207,7 +1237,7 @@ impl Board {
         }
 
         if is_promotion {
-            self.toggle(side, Piece::Pawn, mv.to());
+            self.remove_piece(side, Piece::Pawn, mv.to());
 
             let Some(piece) = mv.promotion_piece() else {
                 panic!("Promotion move must specify promotion piece");
@@ -1217,7 +1247,7 @@ impl Board {
                 piece != Piece::Pawn && piece != Piece::King,
                 "Promotion piece must be Knight, Bishop, Rook, or Queen"
             );
-            self.toggle(side, piece, mv.to());
+            self.add_piece(side, piece, mv.to());
         }
 
         if mv.en_passant() {
@@ -1228,7 +1258,7 @@ impl Board {
                 !(self.board[side.opponent()].pawns() & captured_sq).is_empty(),
                 "En passant capture must have a pawn to capture"
             );
-            self.toggle(side.opponent(), Piece::Pawn, captured_sq.sole());
+            self.remove_piece(side.opponent(), Piece::Pawn, captured_sq.sole());
         }
 
         self.fullmove_number += if side == Side::Black { 1 } else { 0 };

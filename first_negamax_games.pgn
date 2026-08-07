@@ -1,0 +1,236 @@
+[Event "Fastchess Tournament"]
+[Site "?"]
+[Date "2026.07.31"]
+[Round "1"]
+[White "chessanalyzer"]
+[Black "stockfish"]
+[Result "0-1"]
+[EngineWhiteName "ChessAnalyzer"]
+[EngineWhiteAuthor "Alperen Keles"]
+[EngineBlackName "Stockfish 18"]
+[EngineBlackAuthor "the Stockfish developers (see AUTHORS file)"]
+[GameDuration "00:00:01"]
+[GameStartTime "2026-07-31T18:13:04 -0400"]
+[GameEndTime "2026-07-31T18:13:05 -0400"]
+[PlyCount "10"]
+[Termination "normal"]
+[TimeControl "8+0.08"]
+[ECO "A00"]
+[Opening "Polish Opening"]
+
+1. b4 {/0 0.004s} e5 {+0.37/17 0.361s} 2. f4 {/0 0.000s} exf4 {+2.59/16 0.123s}
+3. c3 {/0 0.000s} Qh4+ {+4.80/15 0.423s} 4. g3 {/0 0.000s}
+fxg3 {+4.31/16 0.198s} 5. c4 {/0 0.000s} g2# {+M1/245 0.002s, Black mates} 0-1
+
+[Event "Fastchess Tournament"]
+[Site "?"]
+[Date "2026.07.31"]
+[Round "1"]
+[White "stockfish"]
+[Black "chessanalyzer"]
+[Result "1-0"]
+[EngineWhiteName "Stockfish 18"]
+[EngineWhiteAuthor "the Stockfish developers (see AUTHORS file)"]
+[EngineBlackName "ChessAnalyzer"]
+[EngineBlackAuthor "Alperen Keles"]
+[GameDuration "00:00:01"]
+[GameStartTime "2026-07-31T18:13:05 -0400"]
+[GameEndTime "2026-07-31T18:13:07 -0400"]
+[PlyCount "19"]
+[Termination "normal"]
+[TimeControl "8+0.08"]
+[ECO "B00"]
+[Opening "St. George Defense"]
+
+1. e4 {+0.47/16 0.238s} a6 {/0 0.000s} 2. d4 {+0.69/12 0.128s} b5 {/0 0.000s}
+3. a4 {+1.15/17 0.201s} h5 {/0 0.000s} 4. axb5 {+1.97/14 0.083s} g5 {/0 0.000s}
+5. Bxg5 {+3.48/14 0.096s} Rh7 {/0 0.000s} 6. Nc3 {+4.26/18 0.612s}
+c5 {/0 0.000s} 7. dxc5 {+4.63/15 0.229s} Qb6 {/0 0.000s}
+8. cxb6 {+8.52/18 0.143s} d5 {/0 0.000s} 9. Qxd5 {+11.15/18 0.244s}
+e6 {/0 0.000s} 10. Qd8# {+M1/245 0.003s, White mates} 1-0
+
+[Event "Fastchess Tournament"]
+[Site "?"]
+[Date "2026.07.31"]
+[Round "2"]
+[White "chessanalyzer"]
+[Black "stockfish"]
+[Result "0-1"]
+[EngineWhiteName "ChessAnalyzer"]
+[EngineWhiteAuthor "Alperen Keles"]
+[EngineBlackName "Stockfish 18"]
+[EngineBlackAuthor "the Stockfish developers (see AUTHORS file)"]
+[GameDuration "00:00:00"]
+[GameStartTime "2026-07-31T18:13:07 -0400"]
+[GameEndTime "2026-07-31T18:13:07 -0400"]
+[PlyCount "6"]
+[Termination "normal"]
+[TimeControl "8+0.08"]
+[ECO "A00"]
+[Opening "Barnes Opening"]
+
+1. f3 {/0 0.000s} e5 {+0.82/15 0.218s} 2. h3 {/0 0.000s} Qh4+ {+M3/245 0.003s}
+3. g3 {/0 0.000s} Qxg3# {+M1/245 0.002s, Black mates} 0-1
+
+[Event "Fastchess Tournament"]
+[Site "?"]
+[Date "2026.07.31"]
+[Round "2"]
+[White "stockfish"]
+[Black "chessanalyzer"]
+[Result "1-0"]
+[EngineWhiteName "Stockfish 18"]
+[EngineWhiteAuthor "the Stockfish developers (see AUTHORS file)"]
+[EngineBlackName "ChessAnalyzer"]
+[EngineBlackAuthor "Alperen Keles"]
+[GameDuration "00:00:02"]
+[GameStartTime "2026-07-31T18:13:07 -0400"]
+[GameEndTime "2026-07-31T18:13:10 -0400"]
+[PlyCount "21"]
+[Termination "normal"]
+[TimeControl "8+0.08"]
+[ECO "B00"]
+[Opening "Nimzowitsch Defense"]
+
+1. e4 {+0.47/16 0.238s} Nc6 {/0 0.000s} 2. d4 {+0.55/14 0.180s} Nh6 {/0 0.000s}
+3. Nf3 {+1.54/17 0.367s} Rb8 {/0 0.000s} 4. d5 {+2.54/13 0.088s} b6 {/0 0.000s}
+5. dxc6 {+5.56/17 0.079s} d6 {/0 0.000s} 6. Be2 {+5.41/18 1.152s}
+Bd7 {/0 0.000s} 7. cxd7+ {+7.20/16 0.070s} Kxd7 {/0 0.000s}
+8. Ne5+ {+10.38/18 0.207s} Kc8 {/0 0.000s} 9. Ba6+ {+11.25/15 0.071s}
+Rb7 {/0 0.000s} 10. Qd5 {+M23/37 0.098s} Ng8 {/0 0.000s}
+11. Qxb7# {+M1/245 0.003s, White mates} 1-0
+
+[Event "Fastchess Tournament"]
+[Site "?"]
+[Date "2026.07.31"]
+[Round "1"]
+[White "chessanalyzer"]
+[Black "stockfish"]
+[Result "0-1"]
+[EngineWhiteName "ChessAnalyzer"]
+[EngineWhiteAuthor "Alperen Keles"]
+[EngineBlackName "Stockfish 18"]
+[EngineBlackAuthor "the Stockfish developers (see AUTHORS file)"]
+[GameDuration "00:00:05"]
+[GameStartTime "2026-07-31T18:23:07 -0400"]
+[GameEndTime "2026-07-31T18:23:13 -0400"]
+[PlyCount "32"]
+[Termination "normal"]
+[TimeControl "8+0.08"]
+[ECO "A45"]
+[Opening "Queen's Pawn Game: Chigorin Variation"]
+
+1. Nc3 {0.00/0 0.000s} d5 {+0.11/17 0.171s} 2. d4 {0.00/0 0.000s}
+Nf6 {-0.07/18 0.628s} 3. Nf3 {0.00/0 0.000s} e6 {+0.25/15 0.272s}
+4. e4 {0.00/0 0.000s} dxe4 {+0.81/13 0.158s} 5. Bb5+ {+0.15/0 0.000s}
+c6 {+3.83/14 0.125s} 6. O-O {+0.60/0 0.000s} cxb5 {+4.69/17 0.157s}
+7. Nxe4 {+0.70/0 0.000s} Nxe4 {+5.49/16 0.077s} 8. a3 {+0.60/0 0.000s}
+Nf6 {+5.81/19 0.644s} 9. Be3 {+0.60/0 0.000s} Be7 {+6.07/19 0.359s}
+10. b3 {+0.60/0 0.000s} O-O {+5.96/21 1.413s} 11. c3 {+0.15/0 0.000s}
+b6 {+6.23/20 0.496s} 12. g3 {+0.45/0 0.000s} Bb7 {+6.73/15 0.084s}
+13. h3 {+0.25/0 0.000s} Qd5 {+7.46/16 0.072s} 14. a4 {+0.25/0 0.000s}
+bxa4 {+8.24/18 0.391s} 15. b4 {-0.10/0 0.000s} Qxf3 {+8.44/14 0.065s}
+16. c4 {-0.15/0 0.000s} Qg2# {+M1/245 0.002s, Black mates} 0-1
+
+[Event "Fastchess Tournament"]
+[Site "?"]
+[Date "2026.07.31"]
+[Round "1"]
+[White "stockfish"]
+[Black "chessanalyzer"]
+[Result "1-0"]
+[EngineWhiteName "Stockfish 18"]
+[EngineWhiteAuthor "the Stockfish developers (see AUTHORS file)"]
+[EngineBlackName "ChessAnalyzer"]
+[EngineBlackAuthor "Alperen Keles"]
+[GameDuration "00:00:04"]
+[GameStartTime "2026-07-31T18:23:13 -0400"]
+[GameEndTime "2026-07-31T18:23:17 -0400"]
+[PlyCount "33"]
+[Termination "normal"]
+[TimeControl "8+0.08"]
+[ECO "B00"]
+[Opening "St. George Defense"]
+
+1. e4 {+0.51/17 0.335s} a6 {+0.30/0 0.000s} 2. d4 {+0.77/13 0.125s}
+c6 {+0.80/0 0.000s} 3. Nd2 {+0.67/17 1.232s} a5 {+1.30/0 0.000s}
+4. Bd3 {+1.12/17 0.429s} a4 {+1.40/0 0.000s} 5. Ngf3 {+1.33/15 0.133s}
+a3 {+1.65/0 0.000s} 6. b4 {+1.80/17 0.188s} c5 {+1.45/0 0.000s}
+7. bxc5 {+3.35/16 0.118s} b6 {+1.75/0 0.000s} 8. cxb6 {+3.78/14 0.069s}
+f6 {+1.50/0 0.000s} 9. Rb1 {+5.18/17 0.153s} f5 {+1.75/0 0.000s}
+10. exf5 {+6.06/18 0.307s} g6 {+1.45/0 0.000s} 11. fxg6 {+6.52/17 0.198s}
+d6 {+1.45/0 0.000s} 12. Ng5 {+6.82/17 0.351s} h5 {+1.25/0 0.000s}
+13. Qf3 {+8.20/19 0.663s} h4 {+1.65/0 0.000s} 14. Bb5+ {+M9/37 0.069s}
+Qd7 {+1.20/0 0.000s} 15. Qf7+ {+M5/245 0.081s} Kd8 {+1.45/0 0.000s}
+16. Qxf8+ {+M3/245 0.004s} Qe8 {+1.30/0 0.000s}
+17. Qxe8# {+M1/245 0.003s, White mates} 1-0
+
+[Event "Fastchess Tournament"]
+[Site "?"]
+[Date "2026.07.31"]
+[Round "2"]
+[White "chessanalyzer"]
+[Black "stockfish"]
+[Result "0-1"]
+[EngineWhiteName "ChessAnalyzer"]
+[EngineWhiteAuthor "Alperen Keles"]
+[EngineBlackName "Stockfish 18"]
+[EngineBlackAuthor "the Stockfish developers (see AUTHORS file)"]
+[GameDuration "00:00:04"]
+[GameStartTime "2026-07-31T18:23:17 -0400"]
+[GameEndTime "2026-07-31T18:23:22 -0400"]
+[PlyCount "42"]
+[Termination "normal"]
+[TimeControl "8+0.08"]
+[ECO "A45"]
+[Opening "Queen's Pawn Game: Chigorin Variation"]
+
+1. Nc3 {0.00/0 0.000s} d5 {+0.11/16 0.177s} 2. d4 {0.00/0 0.000s}
+Nf6 {+0.05/15 0.323s} 3. Nf3 {0.00/0 0.000s} e6 {+0.26/15 0.152s}
+4. e4 {0.00/0 0.000s} dxe4 {+0.85/14 0.138s} 5. Bb5+ {+0.15/0 0.000s}
+c6 {+3.72/17 0.074s} 6. O-O {+0.60/0 0.000s} cxb5 {+4.42/18 0.717s}
+7. Nxe4 {+0.70/0 0.000s} Nxe4 {+5.41/17 0.163s} 8. a3 {+0.60/0 0.000s}
+Nc6 {+5.61/19 0.725s} 9. Be3 {+0.20/0 0.000s} f5 {+5.99/18 0.488s}
+10. Ne5 {+0.40/0 0.000s} Nxe5 {+6.37/17 0.078s} 11. dxe5 {+0.45/0 0.000s}
+Qxd1 {+6.53/17 0.209s} 12. Bd4 {+0.50/0 0.000s} Qxd4 {+10.68/19 0.279s}
+13. Rad1 {+0.30/0 0.000s} Qxe5 {+10.78/16 0.100s} 14. Rd8+ {+0.20/0 0.000s}
+Kxd8 {+12.01/17 0.136s} 15. Rd1+ {+0.25/0 0.000s} Bd6 {+12.83/16 0.090s}
+16. Rxd6+ {+0.15/0 0.000s} Qxd6 {+13.28/16 0.102s} 17. h3 {-0.10/0 0.000s}
+Qb6 {+M9/31 0.120s} 18. a4 {-0.10/0 0.000s} Qxf2+ {+M7/95 0.105s}
+19. Kh1 {-0.15/0 0.000s} Ng3+ {+M5/245 0.053s} 20. Kh2 {+0.05/0 0.000s}
+Ne2 {+M3/245 0.003s} 21. a5 {0.00/0 0.000s} Qg1# {+M1/245 0.002s, Black mates}
+0-1
+
+[Event "Fastchess Tournament"]
+[Site "?"]
+[Date "2026.07.31"]
+[Round "2"]
+[White "stockfish"]
+[Black "chessanalyzer"]
+[Result "1-0"]
+[EngineWhiteName "Stockfish 18"]
+[EngineWhiteAuthor "the Stockfish developers (see AUTHORS file)"]
+[EngineBlackName "ChessAnalyzer"]
+[EngineBlackAuthor "Alperen Keles"]
+[GameDuration "00:00:03"]
+[GameStartTime "2026-07-31T18:23:22 -0400"]
+[GameEndTime "2026-07-31T18:23:26 -0400"]
+[PlyCount "33"]
+[Termination "normal"]
+[TimeControl "8+0.08"]
+[ECO "B00"]
+[Opening "St. George Defense"]
+
+1. e4 {+0.51/17 0.326s} a6 {+0.30/0 0.000s} 2. d4 {+0.77/13 0.123s}
+c6 {+0.80/0 0.000s} 3. Nd2 {+0.67/17 1.234s} a5 {+1.30/0 0.000s}
+4. Bd3 {+1.08/16 0.125s} a4 {+1.40/0 0.000s} 5. Ngf3 {+1.40/16 0.149s}
+a3 {+1.65/0 0.000s} 6. b4 {+1.70/17 0.240s} c5 {+1.45/0 0.000s}
+7. bxc5 {+3.48/16 0.078s} b6 {+1.75/0 0.000s} 8. cxb6 {+4.08/16 0.091s}
+f6 {+1.50/0 0.000s} 9. Nc4 {+5.16/18 0.430s} f5 {+1.85/0 0.000s}
+10. exf5 {+5.67/16 0.091s} d6 {+1.45/0 0.000s} 11. O-O {+6.64/17 0.272s}
+h5 {+1.65/0 0.000s} 12. Rb1 {+6.99/16 0.296s} h4 {+1.90/0 0.000s}
+13. b7 {+7.45/17 0.214s} h3 {+2.10/0 0.000s} 14. bxa8=Q {+10.38/17 0.086s}
+g6 {+1.25/0 0.000s} 15. Rxb8 {+11.82/17 0.114s} d5 {+1.10/0 0.000s}
+16. Qc6+ {+M5/245 0.070s} Bd7 {+1.25/0 0.000s}
+17. Qxg6# {+M1/245 0.003s, White mates} 1-0
+

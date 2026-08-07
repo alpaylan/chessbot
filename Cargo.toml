@@ -17,3 +17,7 @@ tracing = "0.1"
 [[bin]]
 name = "play"
 source = "src/bin/play.rs"
+
+[[bin]]
+name = "bench"
+source = "src/bin/bench.rs"

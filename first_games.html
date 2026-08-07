@@ -1,0 +1,193 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>match viewer</title>
+<style>
+  :root {
+    --bg: #ffffff; --fg: #1a1a1a; --muted: #6a6a6a; --panel: #f4f4f4;
+    --light-sq: #f0d9b5; --dark-sq: #b58863;
+    --hl-from: #f7ec5e; --hl-to: #8fd18f; --sel: #4a80c9;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #1c1c1e; --fg: #eaeaea; --muted: #9a9a9a; --panel: #2a2a2c;
+      --light-sq: #9c8560; --dark-sq: #6b4f37;
+      --hl-from: #a89b2e; --hl-to: #4f8f4f; --sel: #6ea3f0;
+    }
+  }
+  body { background: var(--bg); color: var(--fg); font: 14px/1.5 system-ui, sans-serif; margin: 1rem 1.5rem; }
+  h1 { font-size: 1rem; margin: 0 0 .75rem; }
+  h1 .file { color: var(--muted); font-weight: 400; }
+  .layout { display: flex; gap: 1.5rem; align-items: flex-start; flex-wrap: wrap; }
+
+  .games { min-width: 15rem; max-width: 18rem; max-height: 32rem; overflow-y: auto; }
+  .game { padding: .4rem .6rem; border-radius: .4rem; cursor: pointer; border: 1px solid transparent; margin-bottom: .25rem; }
+  .game:hover { background: var(--panel); }
+  .game.sel { border-color: var(--sel); background: var(--panel); }
+  .game .res { color: var(--muted); font-size: .8rem; }
+  .game .err { color: #c0392b; font-size: .75rem; }
+
+  .board { display: grid; grid-template-columns: 1.1rem repeat(8, 2.9rem); grid-auto-rows: 2.9rem; user-select: none; }
+  .board .coord { display: flex; align-items: center; justify-content: center; font-size: .65rem; color: var(--muted); }
+  .board .coord.file { height: 1.1rem; }
+  .sq { display: flex; align-items: center; justify-content: center; font-size: 2rem; }
+  .sq.light { background: var(--light-sq); }
+  .sq.dark { background: var(--dark-sq); }
+  .sq.hl-from { outline: 3px solid var(--hl-from); outline-offset: -3px; }
+  .sq.hl-to { outline: 3px solid var(--hl-to); outline-offset: -3px; }
+  .sq .p.white { color: #fff; text-shadow: 0 0 2px #000, 0 1px 1px #000; }
+  .sq .p.black { color: #111; text-shadow: 0 0 2px #fff8; }
+
+  .center { display: flex; flex-direction: column; gap: .6rem; }
+  .nav { display: flex; gap: .4rem; align-items: center; }
+  .nav button { font: inherit; padding: .25rem .7rem; border-radius: .35rem; border: 1px solid var(--muted); background: var(--panel); color: var(--fg); cursor: pointer; }
+  .nav .status { color: var(--muted); font-size: .85rem; margin-left: .5rem; }
+
+  .moves { max-width: 22rem; min-width: 17rem; max-height: 32rem; overflow-y: auto; }
+  .mvrow { display: flex; gap: .5rem; font-family: ui-monospace, monospace; font-size: .82rem; padding: .1rem .3rem; border-radius: .25rem; cursor: pointer; }
+  .mvrow:hover { background: var(--panel); }
+  .mvrow.sel { background: var(--panel); outline: 1px solid var(--sel); }
+  .mvrow .n { color: var(--muted); width: 2.2rem; }
+  .mvrow .san { width: 4.5rem; }
+  .mvrow .cm { color: var(--muted); }
+  .hint { color: var(--muted); font-size: .78rem; }
+</style>
+</head>
+<body>
+<h1>match viewer <span class="file" id="file"></span></h1>
+<div class="layout">
+  <div class="games" id="games"></div>
+  <div class="center">
+    <div class="board" id="board"></div>
+    <div class="nav">
+      <button id="first">|«</button>
+      <button id="prev">‹</button>
+      <button id="next">›</button>
+      <button id="last">»|</button>
+      <span class="status" id="status"></span>
+    </div>
+    <div class="hint">←/→ step, Home/End jump, ↑/↓ switch game</div>
+  </div>
+  <div class="moves" id="moves"></div>
+</div>
+<script>
+const DATA = {"file":"first_games.pgn","games":[{"tags":{"Event":"Fastchess Tournament","Site":"?","Date":"2026.07.31","Round":"1","White":"chessanalyzer","Black":"stockfish","Result":"0-1","EngineWhiteName":"ChessAnalyzer","EngineWhiteAuthor":"Alperen Keles","EngineBlackName":"Stockfish 18","EngineBlackAuthor":"the Stockfish developers (see AUTHORS file)","GameDuration":"00:00:05","GameStartTime":"2026-07-31T14:20:41 -0400","GameEndTime":"2026-07-31T14:20:47 -0400","PlyCount":"42","Termination":"normal","TimeControl":"8+0.08","ECO":"A03","Opening":"Bird Opening: Dutch Variation"},"startFen":"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1","plies":[{"san":"f4","uci":"f2f4","fen":"rnbqkbnr/pppppppp/8/8/5P2/8/PPPPP1PP/RNBQKBNR b KQkq f3 0 1","comment":"/0 0.000s"},{"san":"d5","uci":"d7d5","fen":"rnbqkbnr/ppp1pppp/8/3p4/5P2/8/PPPPP1PP/RNBQKBNR w KQkq d6 0 2","comment":"+0.32/19 1.114s"},{"san":"b4","uci":"b2b4","fen":"rnbqkbnr/ppp1pppp/8/3p4/1P3P2/8/P1PPP1PP/RNBQKBNR b KQkq b3 0 2","comment":"/0 0.000s"},{"san":"e6","uci":"e7e6","fen":"rnbqkbnr/ppp2ppp/4p3/3p4/1P3P2/8/P1PPP1PP/RNBQKBNR w KQkq - 0 3","comment":"+0.79/17 0.389s"},{"san":"Ba3","uci":"c1a3","fen":"rnbqkbnr/ppp2ppp/4p3/3p4/1P3P2/B7/P1PPP1PP/RN1QKBNR b KQkq - 1 3","comment":"/0 0.000s"},{"san":"Qf6","uci":"d8f6","fen":"rnb1kbnr/ppp2ppp/4pq2/3p4/1P3P2/B7/P1PPP1PP/RN1QKBNR w KQkq - 2 4","comment":"+1.95/17 0.207s"},{"san":"d3","uci":"d2d3","fen":"rnb1kbnr/ppp2ppp/4pq2/3p4/1P3P2/B2P4/P1P1P1PP/RN1QKBNR b KQkq - 0 4","comment":"/0 0.000s"},{"san":"Qxa1","uci":"f6a1","fen":"rnb1kbnr/ppp2ppp/4p3/3p4/1P3P2/B2P4/P1P1P1PP/qN1QKBNR w Kkq - 0 5","comment":"+5.05/15 0.062s"},{"san":"e3","uci":"e2e3","fen":"rnb1kbnr/ppp2ppp/4p3/3p4/1P3P2/B2PP3/P1P3PP/qN1QKBNR b Kkq - 0 5","comment":"/0 0.000s"},{"san":"a5","uci":"a7a5","fen":"rnb1kbnr/1pp2ppp/4p3/p2p4/1P3P2/B2PP3/P1P3PP/qN1QKBNR w Kkq a6 0 6","comment":"+6.11/17 0.090s"},{"san":"Ne2","uci":"g1e2","fen":"rnb1kbnr/1pp2ppp/4p3/p2p4/1P3P2/B2PP3/P1P1N1PP/qN1QKB1R b Kkq - 1 6","comment":"/0 0.000s"},{"san":"axb4","uci":"a5b4","fen":"rnb1kbnr/1pp2ppp/4p3/3p4/1p3P2/B2PP3/P1P1N1PP/qN1QKB1R w Kkq - 0 7","comment":"+7.23/17 0.207s"},{"san":"Ng1","uci":"e2g1","fen":"rnb1kbnr/1pp2ppp/4p3/3p4/1p3P2/B2PP3/P1P3PP/qN1QKBNR b Kkq - 1 7","comment":"/0 0.000s"},{"san":"bxa3","uci":"b4a3","fen":"rnb1kbnr/1pp2ppp/4p3/3p4/5P2/p2PP3/P1P3PP/qN1QKBNR w Kkq - 0 8","comment":"+7.68/19 0.377s"},{"san":"Qh5","uci":"d1h5","fen":"rnb1kbnr/1pp2ppp/4p3/3p3Q/5P2/p2PP3/P1P3PP/qN2KBNR b Kkq - 1 8","comment":"/0 0.000s"},{"san":"Qxb1+","uci":"a1b1","fen":"rnb1kbnr/1pp2ppp/4p3/3p3Q/5P2/p2PP3/P1P3PP/1q2KBNR w Kkq - 0 9","comment":"+9.39/18 0.097s"},{"san":"Qd1","uci":"h5d1","fen":"rnb1kbnr/1pp2ppp/4p3/3p4/5P2/p2PP3/P1P3PP/1q1QKBNR b Kkq - 1 9","comment":"/0 0.000s"},{"san":"Bb4+","uci":"f8b4","fen":"rnb1k1nr/1pp2ppp/4p3/3p4/1b3P2/p2PP3/P1P3PP/1q1QKBNR w Kkq - 2 10","comment":"+9.47/16 0.071s"},{"san":"Ke2","uci":"e1e2","fen":"rnb1k1nr/1pp2ppp/4p3/3p4/1b3P2/p2PP3/P1P1K1PP/1q1Q1BNR b kq - 3 10","comment":"/0 0.000s"},{"san":"Qxa2","uci":"b1a2","fen":"rnb1k1nr/1pp2ppp/4p3/3p4/1b3P2/p2PP3/q1P1K1PP/3Q1BNR w kq - 0 11","comment":"+9.59/16 0.134s"},{"san":"Kf2","uci":"e2f2","fen":"rnb1k1nr/1pp2ppp/4p3/3p4/1b3P2/p2PP3/q1P2KPP/3Q1BNR b kq - 1 11","comment":"/0 0.000s"},{"san":"Nf6","uci":"g8f6","fen":"rnb1k2r/1pp2ppp/4pn2/3p4/1b3P2/p2PP3/q1P2KPP/3Q1BNR w kq - 2 12","comment":"+9.80/18 0.204s"},{"san":"g3","uci":"g2g3","fen":"rnb1k2r/1pp2ppp/4pn2/3p4/1b3P2/p2PP1P1/q1P2K1P/3Q1BNR b kq - 0 12","comment":"/0 0.000s"},{"san":"Qb2","uci":"a2b2","fen":"rnb1k2r/1pp2ppp/4pn2/3p4/1b3P2/p2PP1P1/1qP2K1P/3Q1BNR w kq - 1 13","comment":"+10.22/18 0.232s"},{"san":"e4","uci":"e3e4","fen":"rnb1k2r/1pp2ppp/4pn2/3p4/1b2PP2/p2P2P1/1qP2K1P/3Q1BNR b kq - 0 13","comment":"/0 0.000s"},{"san":"a2","uci":"a3a2","fen":"rnb1k2r/1pp2ppp/4pn2/3p4/1b2PP2/3P2P1/pqP2K1P/3Q1BNR w kq - 0 14","comment":"+10.79/18 0.265s"},{"san":"Ne2","uci":"g1e2","fen":"rnb1k2r/1pp2ppp/4pn2/3p4/1b2PP2/3P2P1/pqP1NK1P/3Q1B1R b kq - 1 14","comment":"/0 0.000s"},{"san":"a1=R","uci":"a2a1r","fen":"rnb1k2r/1pp2ppp/4pn2/3p4/1b2PP2/3P2P1/1qP1NK1P/r2Q1B1R w kq - 0 15","comment":"+11.59/19 0.556s"},{"san":"Bh3","uci":"f1h3","fen":"rnb1k2r/1pp2ppp/4pn2/3p4/1b2PP2/3P2PB/1qP1NK1P/r2Q3R b kq - 1 15","comment":"/0 0.000s"},{"san":"Rxd1","uci":"a1d1","fen":"rnb1k2r/1pp2ppp/4pn2/3p4/1b2PP2/3P2PB/1qP1NK1P/3r3R w kq - 0 16","comment":"+11.87/15 0.070s"},{"san":"f5","uci":"f4f5","fen":"rnb1k2r/1pp2ppp/4pn2/3p1P2/1b2P3/3P2PB/1qP1NK1P/3r3R b kq - 0 16","comment":"/0 0.000s"},{"san":"Rxh1","uci":"d1h1","fen":"rnb1k2r/1pp2ppp/4pn2/3p1P2/1b2P3/3P2PB/1qP1NK1P/7r w kq - 0 17","comment":"+M17/25 0.768s"},{"san":"exd5","uci":"e4d5","fen":"rnb1k2r/1pp2ppp/4pn2/3P1P2/1b6/3P2PB/1qP1NK1P/7r b kq - 0 17","comment":"/0 0.000s"},{"san":"Qxc2","uci":"b2c2","fen":"rnb1k2r/1pp2ppp/4pn2/3P1P2/1b6/3P2PB/2q1NK1P/7r w kq - 0 18","comment":"+M9/35 0.070s"},{"san":"fxe6","uci":"f5e6","fen":"rnb1k2r/1pp2ppp/4Pn2/3P4/1b6/3P2PB/2q1NK1P/7r b kq - 0 18","comment":"/0 0.000s"},{"san":"Bc5+","uci":"b4c5","fen":"rnb1k2r/1pp2ppp/4Pn2/2bP4/8/3P2PB/2q1NK1P/7r w kq - 1 19","comment":"+M7/69 0.105s"},{"san":"Kg2","uci":"f2g2","fen":"rnb1k2r/1pp2ppp/4Pn2/2bP4/8/3P2PB/2q1N1KP/7r b kq - 2 19","comment":"/0 0.000s"},{"san":"Qxe2+","uci":"c2e2","fen":"rnb1k2r/1pp2ppp/4Pn2/2bP4/8/3P2PB/4q1KP/7r w kq - 0 20","comment":"+M5/245 0.073s"},{"san":"Kxh1","uci":"g2h1","fen":"rnb1k2r/1pp2ppp/4Pn2/2bP4/8/3P2PB/4q2P/7K b kq - 0 20","comment":"/0 0.000s"},{"san":"Ra1+","uci":"a8a1","fen":"1nb1k2r/1pp2ppp/4Pn2/2bP4/8/3P2PB/4q2P/r6K w k - 1 21","comment":"+M3/245 0.005s"},{"san":"Bf1","uci":"h3f1","fen":"1nb1k2r/1pp2ppp/4Pn2/2bP4/8/3P2P1/4q2P/r4B1K b k - 2 21","comment":"/0 0.000s"},{"san":"Rxf1#","uci":"a1f1","fen":"1nb1k2r/1pp2ppp/4Pn2/2bP4/8/3P2P1/4q2P/5r1K w k - 0 22","comment":"+M1/245 0.003s, Black mates"}],"error":null},{"tags":{"Event":"Fastchess Tournament","Site":"?","Date":"2026.07.31","Round":"1","White":"stockfish","Black":"chessanalyzer","Result":"1-0","EngineWhiteName":"Stockfish 18","EngineWhiteAuthor":"the Stockfish developers (see AUTHORS file)","EngineBlackName":"ChessAnalyzer","EngineBlackAuthor":"Alperen Keles","GameDuration":"00:00:04","GameStartTime":"2026-07-31T14:20:47 -0400","GameEndTime":"2026-07-31T14:20:51 -0400","PlyCount":"25","Termination":"normal","TimeControl":"8+0.08","ECO":"B00","Opening":"Lemming Defense"},"startFen":"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1","plies":[{"san":"e4","uci":"e2e4","fen":"rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1","comment":"+0.51/17 0.338s"},{"san":"Na6","uci":"b8a6","fen":"r1bqkbnr/pppppppp/n7/8/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 1 2","comment":"/0 0.000s"},{"san":"Nf3","uci":"g1f3","fen":"r1bqkbnr/pppppppp/n7/8/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 2 2","comment":"+1.16/16 0.247s"},{"san":"f6","uci":"f7f6","fen":"r1bqkbnr/ppppp1pp/n4p2/8/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 0 3","comment":"/0 0.000s"},{"san":"d4","uci":"d2d4","fen":"r1bqkbnr/ppppp1pp/n4p2/8/3PP3/5N2/PPP2PPP/RNBQKB1R b KQkq d3 0 3","comment":"+1.54/18 0.607s"},{"san":"c5","uci":"c7c5","fen":"r1bqkbnr/pp1pp1pp/n4p2/2p5/3PP3/5N2/PPP2PPP/RNBQKB1R w KQkq c6 0 4","comment":"/0 0.000s"},{"san":"Nc3","uci":"b1c3","fen":"r1bqkbnr/pp1pp1pp/n4p2/2p5/3PP3/2N2N2/PPP2PPP/R1BQKB1R b KQkq - 1 4","comment":"+1.99/15 0.164s"},{"san":"Nh6","uci":"g8h6","fen":"r1bqkb1r/pp1pp1pp/n4p1n/2p5/3PP3/2N2N2/PPP2PPP/R1BQKB1R w KQkq - 2 5","comment":"/0 0.000s"},{"san":"Bxh6","uci":"c1h6","fen":"r1bqkb1r/pp1pp1pp/n4p1B/2p5/3PP3/2N2N2/PPP2PPP/R2QKB1R b KQkq - 0 5","comment":"+4.76/18 0.360s"},{"san":"Nb4","uci":"a6b4","fen":"r1bqkb1r/pp1pp1pp/5p1B/2p5/1n1PP3/2N2N2/PPP2PPP/R2QKB1R w KQkq - 1 6","comment":"/0 0.000s"},{"san":"a3","uci":"a2a3","fen":"r1bqkb1r/pp1pp1pp/5p1B/2p5/1n1PP3/P1N2N2/1PP2PPP/R2QKB1R b KQkq - 0 6","comment":"+5.69/18 0.214s"},{"san":"Kf7","uci":"e8f7","fen":"r1bq1b1r/pp1ppkpp/5p1B/2p5/1n1PP3/P1N2N2/1PP2PPP/R2QKB1R w KQ - 1 7","comment":"/0 0.000s"},{"san":"dxc5","uci":"d4c5","fen":"r1bq1b1r/pp1ppkpp/5p1B/2P5/1n2P3/P1N2N2/1PP2PPP/R2QKB1R b KQ - 0 7","comment":"+5.88/18 1.291s"},{"san":"g6","uci":"g7g6","fen":"r1bq1b1r/pp1ppk1p/5ppB/2P5/1n2P3/P1N2N2/1PP2PPP/R2QKB1R w KQ - 0 8","comment":"/0 0.000s"},{"san":"Bxf8","uci":"h6f8","fen":"r1bq1B1r/pp1ppk1p/5pp1/2P5/1n2P3/P1N2N2/1PP2PPP/R2QKB1R b KQ - 0 8","comment":"+7.90/14 0.105s"},{"san":"Qe8","uci":"d8e8","fen":"r1b1qB1r/pp1ppk1p/5pp1/2P5/1n2P3/P1N2N2/1PP2PPP/R2QKB1R w KQ - 1 9","comment":"/0 0.000s"},{"san":"Bh6","uci":"f8h6","fen":"r1b1q2r/pp1ppk1p/5ppB/2P5/1n2P3/P1N2N2/1PP2PPP/R2QKB1R b KQ - 2 9","comment":"+8.75/19 0.587s"},{"san":"f5","uci":"f6f5","fen":"r1b1q2r/pp1ppk1p/6pB/2P2p2/1n2P3/P1N2N2/1PP2PPP/R2QKB1R w KQ - 0 10","comment":"/0 0.000s"},{"san":"Ng5+","uci":"f3g5","fen":"r1b1q2r/pp1ppk1p/6pB/2P2pN1/1n2P3/P1N5/1PP2PPP/R2QKB1R b KQ - 1 10","comment":"+12.34/18 0.217s"},{"san":"Kf6","uci":"f7f6","fen":"r1b1q2r/pp1pp2p/5kpB/2P2pN1/1n2P3/P1N5/1PP2PPP/R2QKB1R w KQ - 2 11","comment":"/0 0.000s"},{"san":"e5+","uci":"e4e5","fen":"r1b1q2r/pp1pp2p/5kpB/2P1PpN1/1n6/P1N5/1PP2PPP/R2QKB1R b KQ - 0 11","comment":"+M5/245 0.063s"},{"san":"Kxe5","uci":"f6e5","fen":"r1b1q2r/pp1pp2p/6pB/2P1kpN1/1n6/P1N5/1PP2PPP/R2QKB1R w KQ - 0 12","comment":"/0 0.000s"},{"san":"Bg7+","uci":"h6g7","fen":"r1b1q2r/pp1pp1Bp/6p1/2P1kpN1/1n6/P1N5/1PP2PPP/R2QKB1R b KQ - 1 12","comment":"+M3/245 0.004s"},{"san":"Kf4","uci":"e5f4","fen":"r1b1q2r/pp1pp1Bp/6p1/2P2pN1/1n3k2/P1N5/1PP2PPP/R2QKB1R w KQ - 2 13","comment":"/0 0.000s"},{"san":"Nh3#","uci":"g5h3","fen":"r1b1q2r/pp1pp1Bp/6p1/2P2p2/1n3k2/P1N4N/1PP2PPP/R2QKB1R b KQ - 3 13","comment":"+M1/245 0.003s, White mates"}],"error":null},{"tags":{"Event":"Fastchess Tournament","Site":"?","Date":"2026.07.31","Round":"2","White":"chessanalyzer","Black":"stockfish","Result":"0-1","EngineWhiteName":"ChessAnalyzer","EngineWhiteAuthor":"Alperen Keles","EngineBlackName":"Stockfish 18","EngineBlackAuthor":"the Stockfish developers (see AUTHORS file)","GameDuration":"00:00:04","GameStartTime":"2026-07-31T14:20:51 -0400","GameEndTime":"2026-07-31T14:20:56 -0400","PlyCount":"30","Termination":"normal","TimeControl":"8+0.08","ECO":"D00","Opening":"Queen's Pawn Game"},"startFen":"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1","plies":[{"san":"d4","uci":"d2d4","fen":"rnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR b KQkq d3 0 1","comment":"/0 0.000s"},{"san":"d5","uci":"d7d5","fen":"rnbqkbnr/ppp1pppp/8/3p4/3P4/8/PPP1PPPP/RNBQKBNR w KQkq d6 0 2","comment":"-0.41/18 0.669s"},{"san":"Bh6","uci":"c1h6","fen":"rnbqkbnr/ppp1pppp/7B/3p4/3P4/8/PPP1PPPP/RN1QKBNR b KQkq - 1 2","comment":"/0 0.000s"},{"san":"Nxh6","uci":"g8h6","fen":"rnbqkb1r/ppp1pppp/7n/3p4/3P4/8/PPP1PPPP/RN1QKBNR w KQkq - 0 3","comment":"+4.79/14 0.064s"},{"san":"Nc3","uci":"b1c3","fen":"rnbqkb1r/ppp1pppp/7n/3p4/3P4/2N5/PPP1PPPP/R2QKBNR b KQkq - 1 3","comment":"/0 0.000s"},{"san":"e6","uci":"e7e6","fen":"rnbqkb1r/ppp2ppp/4p2n/3p4/3P4/2N5/PPP1PPPP/R2QKBNR w KQkq - 0 4","comment":"+4.59/19 1.240s"},{"san":"Nh3","uci":"g1h3","fen":"rnbqkb1r/ppp2ppp/4p2n/3p4/3P4/2N4N/PPP1PPPP/R2QKB1R b KQkq - 1 4","comment":"/0 0.000s"},{"san":"c5","uci":"c7c5","fen":"rnbqkb1r/pp3ppp/4p2n/2pp4/3P4/2N4N/PPP1PPPP/R2QKB1R w KQkq c6 0 5","comment":"+4.97/18 0.582s"},{"san":"Nb1","uci":"c3b1","fen":"rnbqkb1r/pp3ppp/4p2n/2pp4/3P4/7N/PPP1PPPP/RN1QKB1R b KQkq - 1 5","comment":"/0 0.000s"},{"san":"cxd4","uci":"c5d4","fen":"rnbqkb1r/pp3ppp/4p2n/3p4/3p4/7N/PPP1PPPP/RN1QKB1R w KQkq - 0 6","comment":"+5.76/18 0.678s"},{"san":"Nf4","uci":"h3f4","fen":"rnbqkb1r/pp3ppp/4p2n/3p4/3p1N2/8/PPP1PPPP/RN1QKB1R b KQkq - 1 6","comment":"/0 0.000s"},{"san":"Nc6","uci":"b8c6","fen":"r1bqkb1r/pp3ppp/2n1p2n/3p4/3p1N2/8/PPP1PPPP/RN1QKB1R w KQkq - 2 7","comment":"+6.34/17 0.213s"},{"san":"Nh5","uci":"f4h5","fen":"r1bqkb1r/pp3ppp/2n1p2n/3p3N/3p4/8/PPP1PPPP/RN1QKB1R b KQkq - 3 7","comment":"/0 0.000s"},{"san":"g6","uci":"g7g6","fen":"r1bqkb1r/pp3p1p/2n1p1pn/3p3N/3p4/8/PPP1PPPP/RN1QKB1R w KQkq - 0 8","comment":"+6.73/17 0.086s"},{"san":"Qc1","uci":"d1c1","fen":"r1bqkb1r/pp3p1p/2n1p1pn/3p3N/3p4/8/PPP1PPPP/RNQ1KB1R b KQkq - 1 8","comment":"/0 0.000s"},{"san":"gxh5","uci":"g6h5","fen":"r1bqkb1r/pp3p1p/2n1p2n/3p3p/3p4/8/PPP1PPPP/RNQ1KB1R w KQkq - 0 9","comment":"+7.55/16 0.074s"},{"san":"Qe3","uci":"c1e3","fen":"r1bqkb1r/pp3p1p/2n1p2n/3p3p/3p4/4Q3/PPP1PPPP/RN2KB1R b KQkq - 1 9","comment":"/0 0.000s"},{"san":"dxe3","uci":"d4e3","fen":"r1bqkb1r/pp3p1p/2n1p2n/3p3p/8/4p3/PPP1PPPP/RN2KB1R w KQkq - 0 10","comment":"+10.81/18 0.227s"},{"san":"h3","uci":"h2h3","fen":"r1bqkb1r/pp3p1p/2n1p2n/3p3p/8/4p2P/PPP1PPP1/RN2KB1R b KQkq - 0 10","comment":"/0 0.000s"},{"san":"Nf5","uci":"h6f5","fen":"r1bqkb1r/pp3p1p/2n1p3/3p1n1p/8/4p2P/PPP1PPP1/RN2KB1R w KQkq - 1 11","comment":"+11.52/19 0.689s"},{"san":"c4","uci":"c2c4","fen":"r1bqkb1r/pp3p1p/2n1p3/3p1n1p/2P5/4p2P/PP2PPP1/RN2KB1R b KQkq c3 0 11","comment":"/0 0.000s"},{"san":"exf2+","uci":"e3f2","fen":"r1bqkb1r/pp3p1p/2n1p3/3p1n1p/2P5/7P/PP2PpP1/RN2KB1R w KQkq - 0 12","comment":"+M15/37 0.063s"},{"san":"Kd2","uci":"e1d2","fen":"r1bqkb1r/pp3p1p/2n1p3/3p1n1p/2P5/7P/PP1KPpP1/RN3B1R b kq - 1 12","comment":"/0 0.000s"},{"san":"dxc4+","uci":"d5c4","fen":"r1bqkb1r/pp3p1p/2n1p3/5n1p/2p5/7P/PP1KPpP1/RN3B1R w kq - 0 13","comment":"+M13/34 0.090s"},{"san":"Kc1","uci":"d2c1","fen":"r1bqkb1r/pp3p1p/2n1p3/5n1p/2p5/7P/PP2PpP1/RNK2B1R b kq - 1 13","comment":"/0 0.000s"},{"san":"Bh6+","uci":"f8h6","fen":"r1bqk2r/pp3p1p/2n1p2b/5n1p/2p5/7P/PP2PpP1/RNK2B1R w kq - 2 14","comment":"+M11/36 0.090s"},{"san":"Nd2","uci":"b1d2","fen":"r1bqk2r/pp3p1p/2n1p2b/5n1p/2p5/7P/PP1NPpP1/R1K2B1R b kq - 3 14","comment":"/0 0.000s"},{"san":"Qxd2+","uci":"d8d2","fen":"r1b1k2r/pp3p1p/2n1p2b/5n1p/2p5/7P/PP1qPpP1/R1K2B1R w kq - 0 15","comment":"+M3/245 0.004s"},{"san":"Kb1","uci":"c1b1","fen":"r1b1k2r/pp3p1p/2n1p2b/5n1p/2p5/7P/PP1qPpP1/RK3B1R b kq - 1 15","comment":"/0 0.000s"},{"san":"Qc1#","uci":"d2c1","fen":"r1b1k2r/pp3p1p/2n1p2b/5n1p/2p5/7P/PP2PpP1/RKq2B1R w kq - 2 16","comment":"+M1/245 0.003s, Black mates"}],"error":null},{"tags":{"Event":"Fastchess Tournament","Site":"?","Date":"2026.07.31","Round":"2","White":"stockfish","Black":"chessanalyzer","Result":"1-0","EngineWhiteName":"Stockfish 18","EngineWhiteAuthor":"the Stockfish developers (see AUTHORS file)","EngineBlackName":"ChessAnalyzer","EngineBlackAuthor":"Alperen Keles","GameDuration":"00:00:03","GameStartTime":"2026-07-31T14:20:56 -0400","GameEndTime":"2026-07-31T14:20:59 -0400","PlyCount":"21","Termination":"normal","TimeControl":"8+0.08","ECO":"B00","Opening":"Ware Defense"},"startFen":"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1","plies":[{"san":"e4","uci":"e2e4","fen":"rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1","comment":"+0.50/16 0.238s"},{"san":"a5","uci":"a7a5","fen":"rnbqkbnr/1ppppppp/8/p7/4P3/8/PPPP1PPP/RNBQKBNR w KQkq a6 0 2","comment":"/0 0.000s"},{"san":"d4","uci":"d2d4","fen":"rnbqkbnr/1ppppppp/8/p7/3PP3/8/PPP2PPP/RNBQKBNR b KQkq d3 0 2","comment":"+0.84/14 0.086s"},{"san":"h6","uci":"h7h6","fen":"rnbqkbnr/1pppppp1/7p/p7/3PP3/8/PPP2PPP/RNBQKBNR w KQkq - 0 3","comment":"/0 0.000s"},{"san":"Bd3","uci":"f1d3","fen":"rnbqkbnr/1pppppp1/7p/p7/3PP3/3B4/PPP2PPP/RNBQK1NR b KQkq - 1 3","comment":"+1.11/15 0.221s"},{"san":"b6","uci":"b7b6","fen":"rnbqkbnr/2ppppp1/1p5p/p7/3PP3/3B4/PPP2PPP/RNBQK1NR w KQkq - 0 4","comment":"/0 0.000s"},{"san":"Nf3","uci":"g1f3","fen":"rnbqkbnr/2ppppp1/1p5p/p7/3PP3/3B1N2/PPP2PPP/RNBQK2R b KQkq - 1 4","comment":"+1.39/16 0.316s"},{"san":"Ra6","uci":"a8a6","fen":"1nbqkbnr/2ppppp1/rp5p/p7/3PP3/3B1N2/PPP2PPP/RNBQK2R w KQk - 2 5","comment":"/0 0.000s"},{"san":"Bxa6","uci":"d3a6","fen":"1nbqkbnr/2ppppp1/Bp5p/p7/3PP3/5N2/PPP2PPP/RNBQK2R b KQk - 0 5","comment":"+2.33/18 0.478s"},{"san":"e5","uci":"e7e5","fen":"1nbqkbnr/2pp1pp1/Bp5p/p3p3/3PP3/5N2/PPP2PPP/RNBQK2R w KQk e6 0 6","comment":"/0 0.000s"},{"san":"Bxc8","uci":"a6c8","fen":"1nBqkbnr/2pp1pp1/1p5p/p3p3/3PP3/5N2/PPP2PPP/RNBQK2R b KQk - 0 6","comment":"+6.65/17 0.063s"},{"san":"g6","uci":"g7g6","fen":"1nBqkbnr/2pp1p2/1p4pp/p3p3/3PP3/5N2/PPP2PPP/RNBQK2R w KQk - 0 7","comment":"/0 0.000s"},{"san":"Bb7","uci":"c8b7","fen":"1n1qkbnr/1Bpp1p2/1p4pp/p3p3/3PP3/5N2/PPP2PPP/RNBQK2R b KQk - 1 7","comment":"+7.56/16 0.124s"},{"san":"Ne7","uci":"g8e7","fen":"1n1qkb1r/1Bppnp2/1p4pp/p3p3/3PP3/5N2/PPP2PPP/RNBQK2R w KQk - 2 8","comment":"/0 0.000s"},{"san":"dxe5","uci":"d4e5","fen":"1n1qkb1r/1Bppnp2/1p4pp/p3P3/4P3/5N2/PPP2PPP/RNBQK2R b KQk - 0 8","comment":"+7.35/23 1.458s"},{"san":"Qc8","uci":"d8c8","fen":"1nq1kb1r/1Bppnp2/1p4pp/p3P3/4P3/5N2/PPP2PPP/RNBQK2R w KQk - 1 9","comment":"/0 0.000s"},{"san":"Bxc8","uci":"b7c8","fen":"1nB1kb1r/2ppnp2/1p4pp/p3P3/4P3/5N2/PPP2PPP/RNBQK2R b KQk - 0 9","comment":"+9.35/17 0.146s"},{"san":"a4","uci":"a5a4","fen":"1nB1kb1r/2ppnp2/1p4pp/4P3/p3P3/5N2/PPP2PPP/RNBQK2R w KQk - 0 10","comment":"/0 0.000s"},{"san":"Nc3","uci":"b1c3","fen":"1nB1kb1r/2ppnp2/1p4pp/4P3/p3P3/2N2N2/PPP2PPP/R1BQK2R b KQk - 1 10","comment":"+9.75/19 0.437s"},{"san":"Nbc6","uci":"b8c6","fen":"2B1kb1r/2ppnp2/1pn3pp/4P3/p3P3/2N2N2/PPP2PPP/R1BQK2R w KQk - 2 11","comment":"/0 0.000s"},{"san":"Qxd7#","uci":"d1d7","fen":"2B1kb1r/2pQnp2/1pn3pp/4P3/p3P3/2N2N2/PPP2PPP/R1B1K2R b KQk - 0 11","comment":"+M1/245 0.002s, White mates"}],"error":null}]};
+
+const GLYPHS = { k:"♚", q:"♛", r:"♜", b:"♝", n:"♞", p:"♟" };
+let gi = 0, pi = 0; // selected game, ply (0 = start position)
+
+function game() { return DATA.games[gi]; }
+function fenAt(p) { return p === 0 ? game().startFen : game().plies[p - 1].fen; }
+
+function renderBoard() {
+  const board = document.getElementById("board");
+  board.innerHTML = "";
+  const rows = fenAt(pi).split(" ")[0].split("/");
+  for (let r = 0; r < 8; r++) {
+    const rank = 8 - r;
+    const coord = document.createElement("div");
+    coord.className = "coord";
+    coord.textContent = rank;
+    board.appendChild(coord);
+    let file = 0;
+    for (const ch of rows[r]) {
+      if (ch >= "1" && ch <= "8") {
+        for (let i = 0; i < +ch; i++) board.appendChild(square(file++, rank));
+      } else {
+        const sq = square(file++, rank);
+        const p = document.createElement("span");
+        p.className = "p " + (ch === ch.toUpperCase() ? "white" : "black");
+        p.textContent = GLYPHS[ch.toLowerCase()] || "?";
+        sq.appendChild(p);
+        board.appendChild(sq);
+      }
+    }
+  }
+  board.appendChild(document.createElement("div"));
+  for (let f = 0; f < 8; f++) {
+    const coord = document.createElement("div");
+    coord.className = "coord file";
+    coord.textContent = "abcdefgh"[f];
+    board.appendChild(coord);
+  }
+  if (pi > 0) {
+    const uci = game().plies[pi - 1].uci;
+    const f = board.querySelector(`[data-square="${uci.slice(0, 2)}"]`);
+    const t = board.querySelector(`[data-square="${uci.slice(2, 4)}"]`);
+    if (f) f.classList.add("hl-from");
+    if (t) t.classList.add("hl-to");
+  }
+}
+
+function square(file, rank) {
+  const sq = document.createElement("div");
+  sq.className = "sq " + ((file + rank) % 2 ? "light" : "dark");
+  sq.dataset.square = "abcdefgh"[file] + rank;
+  return sq;
+}
+
+function renderGames() {
+  const el = document.getElementById("games");
+  el.innerHTML = "";
+  DATA.games.forEach((g, i) => {
+    const d = document.createElement("div");
+    d.className = "game" + (i === gi ? " sel" : "");
+    const t = g.tags;
+    d.innerHTML = `<div>${t.White ?? "?"} – ${t.Black ?? "?"}</div>
+      <div class="res">${t.Result ?? ""} · ${g.plies.length} plies · ${t.Termination ?? ""}</div>`
+      + (g.error ? `<div class="err">replay error: ${g.error}</div>` : "");
+    d.onclick = () => { gi = i; pi = 0; renderAll(); };
+    el.appendChild(d);
+  });
+  const sel = el.querySelector(".sel");
+  if (sel) sel.scrollIntoView({ block: "nearest" });
+}
+
+function renderMoves() {
+  const el = document.getElementById("moves");
+  el.innerHTML = "";
+  game().plies.forEach((p, i) => {
+    const row = document.createElement("div");
+    row.className = "mvrow" + (pi === i + 1 ? " sel" : "");
+    const num = i % 2 === 0 ? (i / 2 + 1) + "." : "";
+    row.innerHTML = `<span class="n">${num}</span><span class="san">${p.san}</span><span class="cm">${p.comment}</span>`;
+    row.onclick = () => { pi = i + 1; renderAll(); };
+    el.appendChild(row);
+  });
+  const sel = el.querySelector(".sel");
+  if (sel) sel.scrollIntoView({ block: "nearest" });
+}
+
+function renderStatus() {
+  const g = game();
+  const s = document.getElementById("status");
+  s.textContent = pi === 0 ? "start" : `ply ${pi}/${g.plies.length} · ${g.plies[pi - 1].uci}` +
+    (g.plies[pi - 1].comment ? ` · ${g.plies[pi - 1].comment}` : "");
+}
+
+function renderAll() { renderGames(); renderBoard(); renderMoves(); renderStatus(); }
+
+function step(d) { pi = Math.max(0, Math.min(game().plies.length, pi + d)); renderAll(); }
+function switchGame(d) { gi = Math.max(0, Math.min(DATA.games.length - 1, gi + d)); pi = 0; renderAll(); }
+
+document.getElementById("first").onclick = () => { pi = 0; renderAll(); };
+document.getElementById("prev").onclick = () => step(-1);
+document.getElementById("next").onclick = () => step(1);
+document.getElementById("last").onclick = () => { pi = game().plies.length; renderAll(); };
+document.addEventListener("keydown", e => {
+  if (e.key === "ArrowLeft") step(-1);
+  else if (e.key === "ArrowRight") step(1);
+  else if (e.key === "Home") { pi = 0; renderAll(); }
+  else if (e.key === "End") { pi = game().plies.length; renderAll(); }
+  else if (e.key === "ArrowUp") switchGame(-1);
+  else if (e.key === "ArrowDown") switchGame(1);
+  else return;
+  e.preventDefault();
+});
+
+document.getElementById("file").textContent = "— " + DATA.file;
+renderAll();
+</script>
+</body>
+</html>

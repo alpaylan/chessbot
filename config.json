@@ -22,9 +22,9 @@
         "enabled": false
     },
     "opening": {
-        "file": "",
-        "format": 2,
-        "order": 1,
+        "file": "../tools/8moves_v3.pgn",
+        "format": 1,
+        "order": 0,
         "plies": -1,
         "start": 1
     },
@@ -32,7 +32,7 @@
         "additional_lines_rgx": [],
         "event_name": "Fastchess Tournament",
         "site": "?",
-        "file": "first_games.pgn",
+        "file": "",
         "notation": 0,
         "append_file": true,
         "track_nodes": false,
@@ -51,16 +51,16 @@
         "append_file": true
     },
     "sprt": {
-        "alpha": 0.0,
-        "beta": 0.0,
+        "alpha": 0.05,
+        "beta": 0.05,
         "elo0": 0.0,
-        "elo1": 0.0,
+        "elo1": 10.0,
         "model": "normalized",
-        "enabled": false
+        "enabled": true
     },
     "config_name": "config.json",
     "output": 0,
-    "seed": 13147733980469731602,
+    "seed": 6143835447449124788,
     "variant": 0,
     "type": 0,
     "gauntlet_seeds": 1,
@@ -69,8 +69,8 @@
     "wait": 0,
     "autosaveinterval": 20,
     "games": 2,
-    "rounds": 2,
-    "concurrency": 1,
+    "rounds": 10000,
+    "concurrency": 4,
     "force_concurrency": false,
     "recover": false,
     "noswap": false,
@@ -89,9 +89,9 @@
     },
     "engines": [
         {
-            "name": "chessanalyzer",
+            "name": "mvv",
             "dir": "",
-            "cmd": "target/release/uci",
+            "cmd": "builds/uci-mvv-true",
             "args": "",
             "restart": false,
             "options": [],
@@ -109,9 +109,9 @@
             "variant": 0
         },
         {
-            "name": "stockfish",
+            "name": "v0",
             "dir": "",
-            "cmd": "stockfish",
+            "cmd": "builds/uci-mvv-false",
             "args": "",
             "restart": false,
             "options": [],
@@ -130,16 +130,16 @@
         }
     ],
     "stats": {
-        "chessanalyzer vs stockfish": {
-            "wins": 0,
-            "losses": 4,
-            "draws": 0,
-            "penta_WW": 0,
-            "penta_WD": 0,
-            "penta_WL": 0,
-            "penta_DD": 0,
-            "penta_LD": 0,
-            "penta_LL": 2
+        "mvv vs v0": {
+            "wins": 58,
+            "losses": 3,
+            "draws": 65,
+            "penta_WW": 16,
+            "penta_WD": 25,
+            "penta_WL": 1,
+            "penta_DD": 19,
+            "penta_LD": 2,
+            "penta_LL": 0
         }
     }
 }

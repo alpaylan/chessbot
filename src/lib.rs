@@ -1,4 +1,5 @@
 pub mod board;
+pub mod eval;
 pub mod fen;
 pub mod game;
 pub mod moves;
