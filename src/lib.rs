@@ -1,3 +1,4 @@
+pub mod array;
 pub mod board;
 pub mod eval;
 pub mod fen;

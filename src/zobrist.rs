@@ -73,17 +73,21 @@ impl Zobrist {
         hash
     }
 
+    #[inline]
     pub fn piece_hash(&self, side: Side, piece: Piece, sq: Indice) -> u64 {
         self.pieces[side as usize][piece as usize][sq.idx() as usize]
     }
+    #[inline]
     pub fn side_to_move_hash(&self) -> u64 {
         self.side_to_move
     }
+    #[inline]
     pub fn castling_rights_hash(&self, side: Side, kingside: bool) -> u64 {
         let side_idx = side as usize;
         let castle_idx = if kingside { 0 } else { 1 };
         self.castling_rights[side_idx][castle_idx]
     }
+    #[inline]
     pub fn en_passant_hash(&self, file: u8) -> u64 {
         self.en_passant[file as usize]
     }

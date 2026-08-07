@@ -12,7 +12,7 @@ tower-http = { version = "0.6.7", features = ["cors"] }
 # Note: this is a local path dependency — it expects the trace_debugger checkout
 # to sit at ../../trace_debugger relative to this project.
 trace_debugger = { path = "../../trace_debugger", default-features = false }
-tracing = "0.1"
+tracing = { version = "0.1", features = ["release_max_level_off"] }
 
 [[bin]]
 name = "play"
@@ -21,3 +21,6 @@ source = "src/bin/play.rs"
 [[bin]]
 name = "bench"
 source = "src/bin/bench.rs"
+
+[profile.release]
+debug = "line-tables-only"

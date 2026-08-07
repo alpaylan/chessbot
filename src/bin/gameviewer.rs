@@ -143,12 +143,27 @@ fn replay_game((tags, movetext): (Vec<(String, String)>, String)) -> GameData {
         // The single-move parser leaves the castle target as a placeholder;
         // resolve it for the side to move.
         match pm.castle {
-            Some(true) => pm.to = if board.side() == Side::White { Square::C1 } else { Square::C8 },
-            Some(false) => pm.to = if board.side() == Side::White { Square::G1 } else { Square::G8 },
+            Some(true) => {
+                pm.to = if board.side() == Side::White {
+                    Square::C1
+                } else {
+                    Square::C8
+                }
+            }
+            Some(false) => {
+                pm.to = if board.side() == Side::White {
+                    Square::G1
+                } else {
+                    Square::G8
+                }
+            }
             None => {}
         }
         let Some(mv) = find_matching_move(&board, &pm) else {
-            error = Some(format!("no legal move matches '{san}' at ply {}", plies.len() + 1));
+            error = Some(format!(
+                "no legal move matches '{san}' at ply {}",
+                plies.len() + 1
+            ));
             break;
         };
         board.make_move(mv);
@@ -160,7 +175,12 @@ fn replay_game((tags, movetext): (Vec<(String, String)>, String)) -> GameData {
         });
     }
 
-    GameData { tags, start_fen, plies, error }
+    GameData {
+        tags,
+        start_fen,
+        plies,
+        error,
+    }
 }
 
 fn find_matching_move(board: &Board, pm: &pgn::Move) -> Option<Move> {
@@ -168,8 +188,8 @@ fn find_matching_move(board: &Board, pm: &pgn::Move) -> Option<Move> {
         let from = Square::from(m.from());
         Indice::from(pm.to) == m.to()
             && pm.piece == m.piece_moved()
-            && pm.from_vrank.map_or(true, |f| f == from.file())
-            && pm.from_hrank.map_or(true, |r| r == from.rank())
+            && pm.from_vrank.is_none_or(|f| f == from.file())
+            && pm.from_hrank.is_none_or(|r| r == from.rank())
             && pm.promoting == m.promotion_piece()
     })
 }

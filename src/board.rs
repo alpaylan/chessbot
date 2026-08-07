@@ -1131,7 +1131,6 @@ impl Board {
 
         let side = self.side;
         let pieces = self.board[side].all();
-        let opp_pieces = self.board[side.opponent()].all();
 
         self.halfmove_clock += 1;
 
@@ -1147,27 +1146,7 @@ impl Board {
             "Cannot move to a square occupied by own piece {to_sq:?}"
         );
 
-        let is_capture = !(opp_pieces & to_sq).is_empty();
-        debug_assert!(
-            !is_capture || mv.piece_captured().is_some(),
-            "Capture move must specify captured piece"
-        );
-
-        let promotion_rank = side.promotion_rank();
-
-        let pawns = self.board[side].pawns();
-
-        let is_promotion = !(promotion_rank & to_sq).is_empty() && !(pawns & from_sq).is_empty();
-        debug_assert!(
-            !is_promotion || mv.promotion_piece().is_some(),
-            "Promotion move must specify promotion piece"
-        );
-
-        if is_capture {
-            let Some(piece) = mv.piece_captured() else {
-                unreachable!("Capture move must specify captured piece");
-            };
-
+        if let Some(piece) = mv.piece_captured() {
             self.remove_piece(side.opponent(), piece, mv.to());
 
             self.halfmove_clock = 0; // reset halfmove clock on capture
@@ -1236,12 +1215,8 @@ impl Board {
             _ => {}
         }
 
-        if is_promotion {
+        if let Some(piece) = mv.promotion_piece() {
             self.remove_piece(side, Piece::Pawn, mv.to());
-
-            let Some(piece) = mv.promotion_piece() else {
-                panic!("Promotion move must specify promotion piece");
-            };
 
             debug_assert!(
                 piece != Piece::Pawn && piece != Piece::King,

@@ -1,108 +1,26 @@
-use crate::board::{Direction, Indice, Piece};
-use std::{
-    fmt::Debug,
-    ops::{Index, IndexMut},
+use crate::{
+    array::FixedSizeArray,
+    board::{Direction, Indice, Piece},
 };
+use std::fmt::Debug;
 
-#[derive(Clone, Debug)]
-pub struct MoveArray {
-    moves: [Move; 256],
-    len: usize,
-}
-
-impl Default for MoveArray {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl MoveArray {
-    #[inline]
-    pub fn new() -> Self {
-        MoveArray {
-            moves: [Move::NULL; 256],
-            len: 0,
-        }
-    }
-    #[inline]
-    pub fn push(&mut self, mv: Move) {
-        debug_assert!(self.len < 256, "MoveArray overflow");
-        self.moves[self.len] = mv;
-        self.len += 1;
-    }
-
-    #[inline]
-    pub fn extend<const M: usize>(&mut self, other: MoveArray) {
-        debug_assert!(self.len + other.len <= 256, "MoveArray overflow on extend");
-        for i in 0..other.len {
-            self.moves[self.len + i] = other.moves[i];
-        }
-        self.len += other.len;
-    }
-
-    #[inline]
-    pub fn retain<F>(&mut self, mut f: F)
-    where
-        F: FnMut(&Move) -> bool,
-    {
-        let mut i = 0;
-        for j in 0..self.len {
-            if f(&self.moves[j]) {
-                self.moves[i] = self.moves[j];
-                i += 1;
-            }
-        }
-        self.len = i;
-    }
-
-    #[inline]
-    pub fn iter(&self) -> impl Iterator<Item = &Move> {
-        self.moves[..self.len].iter()
-    }
-
-    #[inline]
-    pub fn len(&self) -> usize {
-        self.len
-    }
-
-    #[inline]
-    pub fn is_empty(&self) -> bool {
-        self.len == 0
-    }
-
-    #[inline]
-    pub fn sort_by<F>(&mut self, mut compare: F)
-    where
-        F: FnMut(&Move, &Move) -> std::cmp::Ordering,
-    {
-        self.moves[..self.len].sort_by(|a, b| compare(a, b));
-    }
-}
-
-impl Index<usize> for MoveArray {
-    type Output = Move;
-
-    #[inline]
-    fn index(&self, index: usize) -> &Self::Output {
-        &self.moves[index]
-    }
-}
-
-impl IndexMut<usize> for MoveArray {
-    #[inline]
-    fn index_mut(&mut self, index: usize) -> &mut Self::Output {
-        &mut self.moves[index]
-    }
-}
+pub type MoveArray = FixedSizeArray<Move, 256>;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub struct Move(pub u32);
 // Bits 0-5: from square (0-63)
 // Bits 6-11: to square (0-63)
 // Bits 12-15: piece moved (0=pawn, 1=knight, 2=bishop, 3=rook, 4=queen, 5=king, 7=Piece::NONE)
 // Bits 16-19: piece captured (same encoding)
 // Bits 20-23: promotion piece (same encoding)
 // Bit 24: En passant
+pub struct Move(pub u32);
+
+impl Default for Move {
+    fn default() -> Self {
+        Move::NULL
+    }
+}
+
 impl Move {
     pub const NULL: Move =
         Move((Piece::NONE as u32) << 12 | (Piece::NONE as u32) << 16 | (Piece::NONE as u32) << 20);

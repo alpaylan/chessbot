@@ -1,9 +1,13 @@
+use std::{cmp::min, time::Duration};
+
 use crate::{
+    array::FixedSizeArray,
     board::{
         Board, Piece,
-        Side::{Black, White},
+        Side::{self, Black, White},
     },
     moves::Move,
+    perft,
 };
 
 pub const PIECE_VALUES: [i16; 6] = [
@@ -161,19 +165,19 @@ pub fn apply(board: &Board) -> [i16; 2] {
     let mut white_score = 0;
     let mut black_score = 0;
 
-    for side in [crate::board::Side::White, crate::board::Side::Black] {
+    for side in [Side::White, Side::Black] {
         for piece in [
-            crate::board::Piece::Pawn,
-            crate::board::Piece::Knight,
-            crate::board::Piece::Bishop,
-            crate::board::Piece::Rook,
-            crate::board::Piece::Queen,
-            crate::board::Piece::King,
+            Piece::Pawn,
+            Piece::Knight,
+            Piece::Bishop,
+            Piece::Rook,
+            Piece::Queen,
+            Piece::King,
         ] {
             let bitboard = board.board[side][piece];
             for square in bitboard.indices() {
                 let score = PSQT[side as usize][piece as usize][square.idx() as usize];
-                if side == crate::board::Side::White {
+                if side == Side::White {
                     white_score += score;
                 } else {
                     black_score += score;
@@ -187,13 +191,46 @@ pub fn apply(board: &Board) -> [i16; 2] {
 
 const MIN_SCORE: i16 = -30000;
 
-pub static NODE_COUNTER: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+fn negamax(
+    board: &Board,
+    depth: u8,
+    alpha: i16,
+    beta: i16,
+    ply: i16,
+    cfg: &SearchOptions,
+    search: &mut Search,
+) -> Option<i16> {
+    let elapsed = search.start_time.elapsed();
+    if search.nodes & 4095 == 0 {
+        if search.nodes >= cfg.maximum_nodes {
+            return None;
+        }
+        if elapsed + Duration::from_millis(20) >= search.budget {
+            return None;
+        }
+    }
 
-fn negamax(board: &Board, depth: u8, alpha: i16, beta: i16, ply: i16, cfg: &SearchOptions) -> i16 {
-    NODE_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    search.nodes += 1;
+
     if depth == 0 {
         let score = board.psqt[White as usize] - board.psqt[Black as usize];
-        return score * if board.side == White { 1 } else { -1 };
+        return Some(score * if board.side == White { 1 } else { -1 });
+    }
+
+    if board.halfmove_clock >= 100 {
+        return Some(0);
+    }
+
+    // Repetition scan — ANCESTORS ONLY. The parent pushed THIS node's hash
+    // before recursing, so the last history entry is us: scanning it would
+    // make every node a phantom "repetition" of itself (score 0, tree dead).
+    if search
+        .history
+        .iter()
+        .take(search.history.len() - 1)
+        .any(|h| *h == board.hash)
+    {
+        return Some(0);
     }
 
     let mut alpha = alpha;
@@ -203,20 +240,21 @@ fn negamax(board: &Board, depth: u8, alpha: i16, beta: i16, ply: i16, cfg: &Sear
     if moves.is_empty() {
         // Checkmate or stalemate
         if board.in_check() {
-            return MIN_SCORE + ply; // Checkmate
+            return Some(MIN_SCORE + ply); // Checkmate
         } else {
-            return 0; // Stalemate
+            return Some(0); // Stalemate
         }
     }
-    if cfg.sort {
-        moves.sort_by(|a, b| mvv_lva(b).cmp(&mvv_lva(a)));
-    }
+
+    moves.sort_by(|a, b| mvv_lva(b).cmp(&mvv_lva(a)));
 
     for mv in moves.iter() {
         let mut new_board = board.clone();
         new_board.make_move(*mv);
-        let score = -negamax(&new_board, depth - 1, -beta, -alpha, ply + 1, cfg);
-
+        search.history.push(new_board.hash);
+        let score = negamax(&new_board, depth - 1, -beta, -alpha, ply + 1, cfg, search);
+        search.history.pop();
+        let score = -score?;
         if score > best_score {
             best_score = score;
         }
@@ -228,7 +266,7 @@ fn negamax(board: &Board, depth: u8, alpha: i16, beta: i16, ply: i16, cfg: &Sear
         }
     }
 
-    best_score
+    Some(best_score)
 }
 
 fn mvv_lva(m: &Move) -> i16 {
@@ -240,10 +278,58 @@ fn mvv_lva(m: &Move) -> i16 {
 }
 
 pub struct SearchOptions {
-    pub depth: u8,
-    pub sort: bool,
+    pub movetime: std::time::Duration,
+    pub time: [std::time::Duration; 2],
+    pub inc: [std::time::Duration; 2],
+    pub max_depth: u8,
+    pub maximum_nodes: usize,
+    pub report: bool,
 }
-pub fn search(board: &Board, options: &SearchOptions) -> Option<(Move, i16)> {
+
+pub struct Search {
+    pub start_time: std::time::Instant,
+    pub nodes: usize,
+    pub budget: std::time::Duration,
+    pub history: FixedSizeArray<u64, 256>,
+    pub max_depth: u8,
+}
+
+impl Default for SearchOptions {
+    fn default() -> Self {
+        SearchOptions {
+            max_depth: 8,
+            movetime: std::time::Duration::MAX,
+            time: [std::time::Duration::MAX, std::time::Duration::MAX],
+            inc: [
+                std::time::Duration::from_secs(0),
+                std::time::Duration::from_secs(0),
+            ],
+            maximum_nodes: usize::MAX,
+            report: false,
+        }
+    }
+}
+
+impl Search {
+    pub fn new(board: &Board, cfg: &SearchOptions, history: Vec<u64>) -> Self {
+        Search {
+            start_time: std::time::Instant::now(),
+            nodes: 0,
+            budget: min(
+                cfg.movetime,
+                cfg.time[board.side as usize] / 30 + cfg.inc[board.side as usize],
+            ),
+            history: FixedSizeArray::from_slice(&history),
+            max_depth: cfg.max_depth,
+        }
+    }
+}
+
+fn root_negamax(
+    board: &Board,
+    options: &SearchOptions,
+    search: &mut Search,
+) -> Option<(Move, i16)> {
     let mut moves = board.generate_all_moves();
     if moves.is_empty() {
         return None; // No legal moves available
@@ -251,21 +337,23 @@ pub fn search(board: &Board, options: &SearchOptions) -> Option<(Move, i16)> {
     let mut best_move = moves[0]; // guaranteed non-empty: go's 0000 path ran first
     let mut best_score = MIN_SCORE;
 
-    if options.sort {
-        moves.sort_by(|a, b| mvv_lva(b).cmp(&mvv_lva(a)));
-    }
+    moves.sort_by(|a, b| mvv_lva(b).cmp(&mvv_lva(a)));
 
     for mv in moves.iter() {
         let mut child = board.clone();
         child.make_move(*mv);
-        let score = -negamax(
+        search.history.push(child.hash);
+        let score = negamax(
             &child,
-            options.depth,
+            search.max_depth,
             MIN_SCORE,
             -best_score.max(MIN_SCORE),
             1,
             options,
+            search,
         );
+        search.history.pop();
+        let score = -score?;
         if score > best_score {
             best_score = score;
             best_move = *mv;
@@ -274,9 +362,38 @@ pub fn search(board: &Board, options: &SearchOptions) -> Option<(Move, i16)> {
     Some((best_move, best_score))
 }
 
+pub fn search(board: &Board, options: &SearchOptions, history: Vec<u64>) -> Option<(Move, i16)> {
+    let mut result = None;
+    let max_depth = options.max_depth;
+    let mut search = Search::new(board, options, history);
+
+    for depth in 1..=max_depth {
+        search.max_depth = depth;
+        let new_result = root_negamax(board, options, &mut search);
+        if let Some((mv, score)) = new_result {
+            result = Some((mv, score));
+            if options.report {
+                println!(
+                    "info depth {depth} score cp {score} nodes {} time {} nps {} pv {}",
+                    search.nodes,
+                    search.start_time.elapsed().as_millis(),
+                    search.nodes as u128 * 1000 / search.start_time.elapsed().as_millis().max(1),
+                    perft::to_uci(&mv)
+                );
+            }
+        } else {
+            break; // Either no legal moves (checkmate/stalemate) or search was interrupted
+        }
+    }
+
+    result
+}
+
 #[cfg(test)]
 mod tests {
-    use crate::board::Piece;
+    use Piece;
+
+    use crate::board::Square;
 
     use super::*;
 
@@ -285,7 +402,7 @@ mod tests {
     // pawns score higher" and "castled king scores higher" do not.
     #[test]
     fn tables_are_oriented_for_a1_equals_zero() {
-        use crate::board::Square;
+        use Square;
         // e5 (+25) must beat e2 (-20) for White...
         assert!(WHITE_PAWN[Square::E5 as usize] > WHITE_PAWN[Square::E2 as usize]);
         // ...and mirrored for Black: e4 must beat e7.
