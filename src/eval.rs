@@ -4,7 +4,7 @@ use crate::{
     array::FixedSizeArray,
     board::{
         Board, Piece,
-        Side::{self, Black, White},
+        Side::{self},
     },
     moves::Move,
     perft,
@@ -176,7 +176,8 @@ pub fn apply(board: &Board) -> [i16; 2] {
         ] {
             let bitboard = board.board[side][piece];
             for square in bitboard.indices() {
-                let score = PSQT[side as usize][piece as usize][square.idx() as usize];
+                let score = PSQT[side as usize][piece as usize][square.idx() as usize]
+                    + PIECE_VALUES[piece as usize];
                 if side == Side::White {
                     white_score += score;
                 } else {
@@ -191,6 +192,56 @@ pub fn apply(board: &Board) -> [i16; 2] {
 
 const MIN_SCORE: i16 = -30000;
 
+fn quiesce(
+    board: &Board,
+    mut alpha: i16,
+    beta: i16,
+    search: &mut Search,
+    cfg: &SearchOptions,
+) -> Option<i16> {
+    search.nodes += 1;
+
+    if search.nodes & 4095 == 0 {
+        if search.nodes >= cfg.maximum_nodes {
+            return None;
+        }
+        let elapsed = search.start_time.elapsed();
+        if elapsed + Duration::from_millis(20) >= search.budget {
+            return None;
+        }
+    }
+
+    let static_eval = board.psqt[board.side as usize] - board.psqt[board.side.opponent() as usize];
+    if static_eval >= beta {
+        return Some(beta);
+    }
+    if static_eval > alpha {
+        alpha = static_eval;
+    }
+    let mut best_score = static_eval;
+
+    let mut moves = board.generate_all_moves();
+    moves.sort_by(|a, b| mvv_lva(b).cmp(&mvv_lva(a)));
+
+    for mv in moves.iter() {
+        if mv.piece_captured().is_some() || matches!(mv.promotion_piece(), Some(Piece::Queen)) {
+            let mut new_board = board.clone();
+            new_board.make_move(*mv);
+            let score = -quiesce(&new_board, -beta, -alpha, search, cfg)?;
+            if score >= beta {
+                return Some(beta);
+            }
+            if score > best_score {
+                best_score = score;
+            }
+            if score > alpha {
+                alpha = score;
+            }
+        }
+    }
+    Some(best_score)
+}
+
 fn negamax(
     board: &Board,
     depth: u8,
@@ -200,22 +251,21 @@ fn negamax(
     cfg: &SearchOptions,
     search: &mut Search,
 ) -> Option<i16> {
-    let elapsed = search.start_time.elapsed();
+    if depth == 0 {
+        return quiesce(board, alpha, beta, search, cfg);
+    }
+
     if search.nodes & 4095 == 0 {
         if search.nodes >= cfg.maximum_nodes {
             return None;
         }
+        let elapsed = search.start_time.elapsed();
         if elapsed + Duration::from_millis(20) >= search.budget {
             return None;
         }
     }
 
     search.nodes += 1;
-
-    if depth == 0 {
-        let score = board.psqt[White as usize] - board.psqt[Black as usize];
-        return Some(score * if board.side == White { 1 } else { -1 });
-    }
 
     if board.halfmove_clock >= 100 {
         return Some(0);
